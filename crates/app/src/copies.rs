@@ -77,16 +77,16 @@ pub struct Copies {
 }
 
 impl Copies {
-    /// Returns false if the window is pinned, and so there already.
+    /// Returns false if the window is pinned or already on `desktop`.
     pub fn add(&mut self, vd: &Vd, window: HWND, desktop: u32) -> Result<bool> {
         let Some(Place::On(at)) = vd.place(window)? else {
             return Ok(false);
         };
         let id = window::id(window);
         self.members.observe(id, at);
-        self.members.copy(id, desktop);
+        let added = self.members.copy(id, desktop);
         self.tidy();
-        Ok(true)
+        Ok(added)
     }
 
     /// From now on the window is only where Windows says.

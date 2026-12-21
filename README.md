@@ -62,6 +62,22 @@ With several monitors each cell shows the whole desktop, with the monitors laid 
 really are and a thin divider between them. The minimap can be on the main taskbar only (default)
 or on every taskbar.
 
+### Overview of all desktops
+
+**Win+Tab** opens a full-screen overview of every desktop on every monitor, arranged in the grid
+(clear the hotkey in settings to give Win+Tab back to Windows' Task View). Each monitor shows its
+own grid with that monitor's windows, over that desktop's wallpaper (deskgrid's when enabled,
+otherwise Windows' own). Press Win+Tab again or Esc to close.
+
+- Opens **spread out** (Exposé-style) so overlapping and hidden windows are visible at once, with
+  live thumbnails and a caption showing each window's icon and title. Windows without a live
+  thumbnail (such as ones started minimized) show an icon card instead.
+- **Right-click** anywhere toggles all monitors between spread and real layout.
+- **Click** a window to switch to its desktop and focus it, or empty space in a cell to switch to
+  that desktop. **Arrow keys** and **Enter** do the same from the keyboard.
+- **Drag** a window to any cell on any monitor to move it there while the overview stays open
+  (unpinning a pinned window); **Shift+drag** copies it there instead.
+
 ### Send, copy and pin windows
 
 - **Alt+N** sends the focused window to desktop N (and only there). You stay where you are.

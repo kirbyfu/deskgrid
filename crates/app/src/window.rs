@@ -56,6 +56,11 @@ fn ex_style(hwnd: HWND) -> u32 {
     unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 }
 }
 
+/// `WS_EX_TOOLWINDOW`
+pub fn is_tool(hwnd: HWND) -> bool {
+    ex_style(hwnd) & WS_EX_TOOLWINDOW.0 != 0
+}
+
 /// Hidden by the shell because it's on another desktop, or by its own app.
 pub fn is_cloaked(hwnd: HWND) -> bool {
     let mut cloaked = 0u32;
@@ -73,9 +78,11 @@ fn is_taskbar(class: &str) -> bool {
     matches!(class, "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
 }
 
-/// Start menu, search, notifications, Task View, the tray's overflow and the like.
+/// Start menu, search, notifications, Task View, the tray's overflow and the like. Our overview
+/// counts as one: window hotkeys never act on it, and it keeps the focus while it's open.
 fn is_shell_popup(class: &str) -> bool {
-    matches!(
+    class.starts_with(crate::overview::CLASS)
+        || matches!(
         class,
         "Windows.UI.Core.CoreWindow"
             | "XamlExplorerHostIslandWindow"

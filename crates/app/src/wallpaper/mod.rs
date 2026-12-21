@@ -10,7 +10,7 @@
 //! Where deskgrid has no picture, or it can't be shown, Windows' own wallpaper shows through.
 //! Windows' per-desktop wallpapers are kept aside meanwhile ([`saved`]).
 
-mod decode;
+pub(crate) mod decode;
 mod layer;
 pub mod monitors;
 pub mod picker;
@@ -490,6 +490,7 @@ impl Wallpaper {
                         path: path.to_owned(),
                         pieces: Vec::new(),
                         thumbnail: false,
+                        previews: Vec::new(),
                     });
                     jobs.len() - 1
                 }
@@ -581,6 +582,8 @@ impl Wallpaper {
                     original,
                 });
             }
+            // Only the overview asks for those.
+            Done::Preview { .. } => {}
             Done::Failed(path, why) => {
                 self.failed.insert(path, why);
                 self.update_status();

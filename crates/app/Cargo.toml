@@ -17,6 +17,7 @@ path = "src/main.rs"
 [dependencies]
 deskgrid-core = { path = "../core" }
 deskgrid-ipc = { path = "../ipc" }
+deskgrid-overview = { path = "../overview" }
 deskgrid-tracker = { path = "../tracker" }
 deskgrid-ui = { path = "../ui" }
 log.workspace = true

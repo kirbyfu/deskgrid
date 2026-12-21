@@ -13,7 +13,10 @@ use std::{
     },
 };
 
-use deskgrid_core::wallpaper::{self, Piece};
+use deskgrid_core::{
+    colour::Rgb,
+    wallpaper::{self, Piece},
+};
 use windows::Win32::{
     Graphics::Imaging::{
         CLSID_WICImagingFactory, GUID_WICPixelFormat32bppPBGRA, GUID_WICPixelFormat32bppRGBA,
@@ -38,6 +41,17 @@ pub struct Job {
     pub path: String,
     pub pieces: Vec<Piece>,
     pub thumbnail: bool,
+    pub previews: Vec<Preview>,
+}
+
+/// A piece at another size, for the overview's cells.
+pub struct Preview {
+    /// Whatever the caller knows it by.
+    pub id: usize,
+    pub piece: Piece,
+    pub size: (u32, u32),
+    /// Colour where the picture doesn't reach (`Fit::Fit` / `Fit::Center`), or black.
+    pub fill: Option<Rgb>,
 }
 
 pub enum Done {
@@ -51,6 +65,12 @@ pub enum Done {
         rgba: Vec<u8>,
         /// Of the picture itself.
         original: (u32, u32),
+    },
+    /// Premultiplied BGRA, the preview's size.
+    Preview {
+        id: usize,
+        size: (u32, u32),
+        pixels: Vec<u8>,
     },
     /// The file can't be shown, for people.
     Failed(String, String),
@@ -133,8 +153,20 @@ fn decode(job: Job, cancel: &AtomicBool, done: &impl Fn(Done)) -> Result<(), Str
             if cancel.load(Ordering::Relaxed) {
                 return Ok(());
             }
-            let pixels = render(&wic, &frame, &piece, (w, h)).map_err(not_a_picture)?;
-            done(Done::Piece(piece, pixels));
+            let pixels = render(&wic, &frame, &piece, piece.size(), (w, h), None);
+            done(Done::Piece(piece, pixels.map_err(not_a_picture)?));
+        }
+        for preview in job.previews {
+            if cancel.load(Ordering::Relaxed) {
+                return Ok(());
+            }
+            let size = preview.size;
+            let pixels = render(&wic, &frame, &preview.piece, size, (w, h), preview.fill);
+            done(Done::Preview {
+                id: preview.id,
+                size,
+                pixels: pixels.map_err(not_a_picture)?,
+            });
         }
         if job.thumbnail {
             let (tw, th) = thumbnail_size((w, h));
@@ -173,16 +205,26 @@ fn thumbnail_size((w, h): (u32, u32)) -> (u32, u32) {
     )
 }
 
-/// One monitor's picture: black where the picture doesn't reach.
+/// One monitor's picture, at `(w, h)`: `fill` (or black) where the picture doesn't reach.
 unsafe fn render(
     wic: &IWICImagingFactory,
     frame: &IWICBitmapSource,
     piece: &Piece,
+    (w, h): (u32, u32),
     image: (u32, u32),
+    fill: Option<Rgb>,
 ) -> windows::core::Result<Vec<u8>> {
-    let (w, h) = piece.size();
-    let mut out = vec![0u8; piece.bytes() as usize];
-    let Some(draw) = wallpaper::draw(piece, image) else {
+    let mut out = match fill {
+        Some(Rgb(r, g, b)) => {
+            let mut buf = vec![0u8; w as usize * h as usize * 4];
+            for px in buf.as_chunks_mut::<4>().0 {
+                *px = [b, g, r, 0xff];
+            }
+            buf
+        }
+        None => vec![0u8; w as usize * h as usize * 4],
+    };
+    let Some(draw) = wallpaper::draw_scaled(piece, image, (w, h)) else {
         return Ok(out);
     };
     unsafe {

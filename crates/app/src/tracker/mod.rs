@@ -52,7 +52,7 @@ use windows::{
     core::w,
 };
 
-pub use moving::move_window;
+pub use moving::{move_window, place_window, restored};
 
 use crate::window::{hwnd, id, process};
 use look::Desktop;
@@ -79,8 +79,12 @@ enum Message {
     Desktops { current: u32, count: u32 },
     Settings(Settings),
     Icon(WindowId, Option<Icon>),
+    Watch(Option<Watcher>),
     Quit,
 }
+
+/// Gets what the minimap is told as well, on the tracker's thread. Must not block.
+pub type Watcher = Box<dyn Fn(ToTap) + Send>;
 
 /// Reports to the tracker from any thread. Never blocks.
 #[derive(Clone)]
@@ -109,6 +113,12 @@ impl Handle {
 
     pub fn settings(&self, settings: Settings) {
         self.send(Message::Settings(settings));
+    }
+
+    /// Someone else to tell everything the minimap is told, starting with all that it knows, or
+    /// `None` to stop. One at a time: the overview, while it's open.
+    pub fn watch(&self, watcher: Option<Watcher>) {
+        self.send(Message::Watch(watcher));
     }
 }
 
@@ -180,6 +190,7 @@ fn run(
     // Before the first look, so that nothing is missed.
     let mut hooks = Hooks::new();
     let mut model = Model::new(settings);
+    let mut watcher: Option<Watcher> = None;
     model.set_monitors(monitors());
     model.rescan(Instant::now(), &Desktop);
     'run: loop {
@@ -187,7 +198,12 @@ fn run(
         let mut changed = false;
         for output in outputs {
             match output {
-                Output::Tell(message) => tell(message),
+                Output::Tell(message) => {
+                    if let Some(watcher) = &watcher {
+                        watcher(message.clone());
+                    }
+                    tell(message);
+                }
                 Output::Locate(window) => {
                     engine.locate(window);
                     changed = true;
@@ -221,6 +237,12 @@ fn run(
                 Message::Desktops { current, count } => model.set_desktops(current, count),
                 Message::Settings(settings) => model.set_settings(settings),
                 Message::Icon(window, icon) => model.set_icon(window, icon),
+                Message::Watch(new) => {
+                    if let Some(new) = &new {
+                        model.replay().into_iter().for_each(new);
+                    }
+                    watcher = new;
+                }
                 Message::Quit => break 'run,
             }
         }

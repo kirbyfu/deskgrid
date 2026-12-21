@@ -24,7 +24,7 @@ pictures folder="target/pictures":
 
 # The overview of made-up desktops as PNG files
 overview-pictures folder="target/overview-pictures":
-    cargo run -q -p deskgrid-overview --example pictures -- {{folder}}
+    cargo run -q -p deskgrid-overview --example overview-pictures -- {{folder}}
 
 # Clippy: the platform-independent crates natively, everything for Windows
 check:

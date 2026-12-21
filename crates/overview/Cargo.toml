@@ -11,3 +11,7 @@ deskgrid-tracker = { path = "../tracker" }
 
 [dev-dependencies]
 png = "0.18"
+
+[[example]]
+name = "overview-pictures"
+path = "examples/pictures.rs"

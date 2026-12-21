@@ -104,6 +104,11 @@ pub fn mailbox<T>() -> Result<(Sender<T>, Receiver<T>)> {
 }
 
 impl<T> Receiver<T> {
+    /// A message that is waiting, if any, without dispatching anything.
+    pub fn try_next(&self) -> Option<T> {
+        self.rx.try_recv().ok()
+    }
+
     /// Sleeps until something happens. Without a `deadline` no timer runs.
     pub fn next(&mut self, deadline: Option<Instant>) -> Event<T> {
         loop {

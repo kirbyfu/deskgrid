@@ -11,7 +11,7 @@
 //! the window that had the focus, and Enter acts on it as a click would. Escape ends a drag, or
 //! else closes the overview.
 
-use deskgrid_core::{Direction, Point, Rect, WindowId};
+use deskgrid_core::{Direction, Point, Presence, Rect, WindowId};
 
 use crate::{
     Hit, Input, Layout, Mode,
@@ -57,7 +57,7 @@ pub struct Drag {
     pub thumbnail: Rect,
     /// The cell it would be dropped on: monitor and desktop.
     pub target: Option<(usize, u32)>,
-    /// Shift is held.
+    /// Shift is held and dropping would copy the window.
     pub copy: bool,
 }
 
@@ -139,6 +139,12 @@ impl Overview {
             return None;
         };
         let (caption, thumbnail) = grab.tile?;
+        let window = grab.hit.window()?;
+        let target = self.layout.drop_target(at);
+        let will_copy = copy
+            && self.input.window(window).is_some_and(|w| {
+                w.presence != Presence::Pinned && target.is_none_or(|t| !w.presence.includes(t.1))
+            });
         let (dx, dy) = (
             at.x.saturating_sub(grab.at.x),
             at.y.saturating_sub(grab.at.y),
@@ -152,12 +158,12 @@ impl Overview {
             )
         };
         Some(Drag {
-            window: grab.hit.window()?,
+            window,
             from: grab.hit.cell(),
             caption: shift(caption),
             thumbnail: shift(thumbnail),
-            target: self.layout.drop_target(at),
-            copy,
+            target,
+            copy: will_copy,
         })
     }
 
@@ -222,6 +228,7 @@ impl Overview {
 
     /// A right click, anywhere: switches the mode.
     pub fn right_click(&mut self) -> Outcome {
+        self.phase = Phase::Idle;
         self.relayout(self.layout.mode.toggled());
         Outcome::Redraw
     }
@@ -259,24 +266,32 @@ impl Overview {
         self.layout.select(self.selected);
     }
 
-    /// Where the highlight starts: the window that had the focus, or else the current desktop.
+    /// Where the highlight starts: the window that had the focus, or else the current desktop,
+    /// falling back to the first window or cell when the current desktop is outside the grid.
     fn start(&self) -> Option<Hit> {
-        let current: Vec<(Hit, bool)> = self
+        let mut pool: Vec<(Hit, bool)> = self
             .layout
             .items()
             .filter(|(_, cell, _)| cell.current)
             .map(|(hit, _, tile)| (hit, tile.is_some_and(|t| t.focused)))
             .collect();
-        let focused = current.iter().find(|(_, focused)| *focused);
-        // The topmost window of the first monitor that has any.
-        let first = current
+        if pool.is_empty() {
+            pool = self
+                .layout
+                .items()
+                .map(|(hit, _, tile)| (hit, tile.is_some_and(|t| t.focused)))
+                .collect();
+        }
+        let focused = pool.iter().find(|(_, focused)| *focused);
+        // The topmost window of the first cell that has any.
+        let first = pool
             .iter()
             .find_map(|(hit, _)| hit.window().map(|_| hit.cell()));
-        let topmost = current
+        let topmost = pool
             .iter()
             .rev()
             .find(|(hit, _)| hit.window().is_some() && Some(hit.cell()) == first);
-        focused.or(topmost).or(current.first()).map(|(hit, _)| *hit)
+        focused.or(topmost).or(pool.first()).map(|(hit, _)| *hit)
     }
 
     fn grab(&self, hit: Hit, at: Point) -> Grab {
@@ -362,7 +377,6 @@ mod tests {
     use super::*;
     use crate::layout::tests::{centre, ids, input, on};
     use Direction::*;
-    use deskgrid_core::Presence;
 
     const A: WindowId = WindowId(1);
     const B: WindowId = WindowId(2);
@@ -687,5 +701,80 @@ mod tests {
             o.input().window(WindowId(4)).unwrap().presence,
             Presence::Pinned
         );
+    }
+
+    #[test]
+    fn keys_when_current_desktop_is_outside_grid() {
+        // Extra desktop outside the 3x2 grid: falls back to the topmost window on the first
+        // monitor that has any.
+        let mut i = input();
+        i.current_desktop = 9;
+        let mut o = Overview::new(i.clone());
+        assert_eq!(
+            o.key(Key::Enter),
+            Some(Outcome::Activate {
+                window: A,
+                desktop: 0
+            })
+        );
+        assert_eq!(o.key(Key::Arrow(Right)), Some(Outcome::Redraw));
+        assert!(o.selected().is_some());
+
+        // When no windows exist anywhere, falls back to the first cell.
+        i.windows.clear();
+        let mut o = Overview::new(i);
+        assert_eq!(o.key(Key::Enter), Some(Outcome::SwitchTo(0)));
+        assert_eq!(o.key(Key::Arrow(Right)), Some(Outcome::Redraw));
+        assert_eq!(
+            o.selected(),
+            Some(Hit::Cell {
+                monitor: 0,
+                desktop: 1
+            })
+        );
+    }
+
+    #[test]
+    fn right_click_cancels_active_drag() {
+        let mut o = overview();
+        let a = centre(&thumbnail(&o, 0, 0, A));
+        o.press(a);
+        assert!(o.moved(in_cell(&o, 0, 4), false));
+        assert!(o.drag().is_some());
+
+        assert_eq!(o.right_click(), Outcome::Redraw);
+        assert_eq!(o.mode(), Mode::Real);
+        assert_eq!(o.drag(), None);
+        assert_eq!(o.release(in_cell(&o, 0, 4), false), None);
+    }
+
+    #[test]
+    fn drag_copy_cue_reflects_whether_drop_would_copy() {
+        let mut i = input();
+        i.windows[0].presence = on(&[0, 3]);
+        let mut o = Overview::new(i);
+
+        // Window A is on desktops 0 and 3: Shift-dragging over 3 or 0 doesn't copy; over 4 or
+        // off-screen does.
+        let a = centre(&thumbnail(&o, 0, 0, A));
+        o.press(a);
+        assert!(o.moved(in_cell(&o, 0, 3), true));
+        assert!(!o.drag().unwrap().copy, "already on desktop 3");
+        assert!(o.moved(in_cell(&o, 0, 0), true));
+        assert!(!o.drag().unwrap().copy, "already on desktop 0");
+        assert!(o.moved(in_cell(&o, 0, 4), true));
+        assert!(o.drag().unwrap().copy, "not on desktop 4");
+        assert!(o.moved(Point { x: -50, y: 10 }, true));
+        assert!(o.drag().unwrap().copy, "off-screen target is None");
+        // Dropping on desktop 3 with Shift does nothing.
+        assert_eq!(o.release(in_cell(&o, 0, 3), true), Some(Outcome::Redraw));
+
+        // Pinned window D never shows the copy cue, over a cell or off-screen.
+        let d = centre(&thumbnail(&o, 0, 2, WindowId(4)));
+        o.press(d);
+        assert!(o.moved(in_cell(&o, 0, 5), true));
+        assert!(!o.drag().unwrap().copy, "pinned over cell");
+        assert!(o.moved(Point { x: -50, y: 10 }, true));
+        assert!(!o.drag().unwrap().copy, "pinned off-screen");
     }
 }

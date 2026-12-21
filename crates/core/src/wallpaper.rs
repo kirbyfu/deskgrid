@@ -358,9 +358,23 @@ pub struct Draw {
 }
 
 pub fn draw(piece: &Piece, image: (u32, u32)) -> Option<Draw> {
+    draw_scaled(piece, image, piece.size())
+}
+
+/// [`draw`] for a smaller (or larger) copy of the piece, `size` (width, height) instead of
+/// [`Piece::size`]: the same picture, scaled. For previews, such as the overview's cells.
+pub fn draw_scaled(piece: &Piece, image: (u32, u32), size: (u32, u32)) -> Option<Draw> {
     let placed = place(piece.fit, image, piece.canvas);
     let (vl, vt, vw, vh) = piece.view;
-    let view = Rect::new(vl, vt, vl + vw as i32, vt + vh as i32);
+    let sx = f64::from(size.0) / f64::from(vw.max(1));
+    let sy = f64::from(size.1) / f64::from(vh.max(1));
+    // Each edge rounded on its own, so that the copy has no gaps.
+    let x = |v: i32| (f64::from(v - vl) * sx).round() as i32;
+    let y = |v: i32| (f64::from(v - vt) * sy).round() as i32;
+    let mut placed = Rect::new(x(placed.left), y(placed.top), x(placed.right), y(placed.bottom));
+    placed.right = placed.right.max(placed.left + 1);
+    placed.bottom = placed.bottom.max(placed.top + 1);
+    let view = Rect::new(0, 0, size.0 as i32, size.1 as i32);
     let both = placed.intersect(&view)?;
     Some(Draw {
         scaled: size_of(&placed),
@@ -370,12 +384,7 @@ pub fn draw(piece: &Piece, image: (u32, u32)) -> Option<Draw> {
             both.right - placed.left,
             both.bottom - placed.top,
         ),
-        to: Rect::new(
-            both.left - vl,
-            both.top - vt,
-            both.right - vl,
-            both.bottom - vt,
-        ),
+        to: both,
     })
 }
 
@@ -602,6 +611,39 @@ mod tests {
         assert_eq!(
             (d.from, d.to),
             (Rect::new(1000, 0, 3000, 1000), Rect::new(0, 0, 2000, 1000))
+        );
+    }
+
+    #[test]
+    fn drawing_a_smaller_copy() {
+        let piece = |fit, canvas, view| Piece {
+            path: String::new(),
+            fit,
+            canvas,
+            view,
+        };
+        let fill = piece(Fit::Fill, (1600, 900), (0, 0, 1600, 900));
+        assert_eq!(
+            draw_scaled(&fill, (800, 600), (1600, 900)),
+            draw(&fill, (800, 600)),
+            "full size"
+        );
+        let d = draw_scaled(&fill, (800, 600), (400, 225)).unwrap();
+        assert_eq!(d.scaled, (400, 301), "edges rounded on their own");
+        assert_eq!(d.from, Rect::new(0, 38, 400, 263));
+        assert_eq!(d.to, Rect::new(0, 0, 400, 225));
+        // Centred at its own size: shrinks with the copy.
+        let centre = piece(Fit::Center, (1600, 900), (0, 0, 1600, 900));
+        let d = draw_scaled(&centre, (800, 600), (400, 225)).unwrap();
+        assert_eq!(d.scaled, (200, 150));
+        assert_eq!(d.to, Rect::new(100, 38, 300, 188));
+        // The right-hand monitor of a span, at a quarter.
+        let span = piece(Fit::Span, (3000, 1000), (1000, 0, 2000, 1000));
+        let d = draw_scaled(&span, (3000, 1000), (500, 250)).unwrap();
+        assert_eq!(d.scaled, (750, 250));
+        assert_eq!(
+            (d.from, d.to),
+            (Rect::new(250, 0, 750, 250), Rect::new(0, 0, 500, 250))
         );
     }
 

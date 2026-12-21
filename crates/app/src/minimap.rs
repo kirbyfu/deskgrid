@@ -15,7 +15,7 @@ use crate::{
 /// Takes it out of the taskbar when dropped. The tracker goes first.
 pub struct Minimap {
     tracker: Tracker,
-    taskbar: Taskbar,
+    taskbar: Option<Taskbar>,
 }
 
 impl Minimap {
@@ -38,12 +38,23 @@ impl Minimap {
             }
             taskbar::Event::Released => to_engine.refocus(),
             taskbar::Event::Status(status) => on_status(status),
-        })?;
-        let feed = taskbar.feed().clone();
-        let tell = move |message| feed.send(message);
+        })
+        .inspect_err(|e| log::error!("no minimap in the taskbar: {e}"))
+        .ok();
+        let feed = taskbar.as_ref().map(|t| t.feed().clone());
+        let tell = move |message| {
+            if let Some(feed) = &feed {
+                feed.send(message);
+            }
+        };
         let tracker = Tracker::start(settings(config), engine.clone(), tell)?;
         engine.set_tracker(tracker.handle().clone());
         Ok(Self { tracker, taskbar })
+    }
+
+    /// The window tracker, which others can listen to as well.
+    pub fn tracker(&self) -> &tracker::Handle {
+        self.tracker.handle()
     }
 
     pub fn set_config(&self, config: &Config) {
@@ -52,17 +63,23 @@ impl Minimap {
 
     /// For the `TaskbarCreated` message.
     pub fn taskbar_created(&self) {
-        self.taskbar.taskbar_created();
+        if let Some(taskbar) = &self.taskbar {
+            taskbar.taskbar_created();
+        }
     }
 
     /// Whether the engine has access to the desktops. Without, there's nothing to show.
     pub fn set_available(&self, available: bool) {
-        self.taskbar.set_available(available);
+        if let Some(taskbar) = &self.taskbar {
+            taskbar.set_available(available);
+        }
     }
 
     /// Shows it again after the crash guard switched it off.
     pub fn enable(&self) {
-        self.taskbar.enable();
+        if let Some(taskbar) = &self.taskbar {
+            taskbar.enable();
+        }
     }
 }
 

@@ -68,9 +68,9 @@ pub fn resolve(input: &Input, dropped: &Dropped) -> Option<Move> {
             dropped.to.0,
         ),
     };
-    let pinned = window.presence == Presence::Pinned;
-    let desktop =
-        (dropped.to.1 != dropped.from.1 && !(dropped.copy && pinned)).then_some(dropped.to.1);
+    let desktop = (dropped.to.1 != dropped.from.1
+        && !(dropped.copy && window.presence.includes(dropped.to.1)))
+    .then_some(dropped.to.1);
     let changes = desktop.is_some() || rect != window.rect;
     changes.then_some(Move {
         window: window.id,
@@ -225,6 +225,20 @@ mod tests {
         assert_eq!(resolve(&i, &drop((0, 2), (0, 4), None, true)), None, "copy");
         let m = resolve(&i, &drop((0, 2), (1, 4), None, true)).unwrap();
         assert_eq!((m.desktop, m.copy, m.monitor), (None, false, 1));
+    }
+
+    #[test]
+    fn shift_drop_on_already_copied_desktop() {
+        let mut i = input();
+        i.windows[0].presence = on(&[0, 4]);
+        // Already on desktop 4: Shift-dropping onto desktop 4 on the same monitor is a no-op.
+        assert_eq!(resolve(&i, &drop((0, 0), (0, 4), None, true)), None);
+        // On another monitor, it only moves monitors without emitting a copy desktop move.
+        let m = resolve(&i, &drop((0, 0), (1, 4), None, true)).unwrap();
+        assert_eq!((m.desktop, m.copy, m.monitor), (None, false, 1));
+        // Plain drop onto desktop 4 still consolidates it to only desktop 4.
+        let m = resolve(&i, &drop((0, 0), (0, 4), None, false)).unwrap();
+        assert_eq!((m.desktop, m.copy), (Some(4), false));
     }
 
     #[test]

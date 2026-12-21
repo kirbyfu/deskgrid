@@ -25,7 +25,10 @@ use windows::{
         System::Threading::{
             GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL, WaitForSingleObject,
         },
-        UI::Input::KeyboardAndMouse::VK_LWIN,
+        UI::{
+            Input::KeyboardAndMouse::VK_LWIN,
+            WindowsAndMessaging::{IsIconic, SW_RESTORE, ShowWindowAsync},
+        },
     },
     core::Result,
 };
@@ -65,7 +68,12 @@ enum Message {
     Jump(u32),
     /// The same, for a click on a window, which is to get the focus.
     Activate(WindowId, u32),
-    Send(WindowId, u32),
+    Send {
+        window: WindowId,
+        desktop: u32,
+        refocus: bool,
+    },
+    Copy(WindowId, u32),
     Fetch(WindowId),
     Refocus,
     /// Try to get at the desktops again.
@@ -166,7 +174,26 @@ impl Handle {
 
     /// Moves a window to `desktop` only, without switching.
     pub fn send_window(&self, window: WindowId, desktop: u32) {
-        self.0.send(Message::Send(window, desktop));
+        self.0.send(Message::Send {
+            window,
+            desktop,
+            refocus: true,
+        });
+    }
+
+    /// Moves a window to `desktop` only, without switching or touching the focus (the overview
+    /// keeps it).
+    pub fn send_window_quiet(&self, window: WindowId, desktop: u32) {
+        self.0.send(Message::Send {
+            window,
+            desktop,
+            refocus: false,
+        });
+    }
+
+    /// Shows a window on `desktop` as well, like the copy hotkey, without switching.
+    pub fn copy_window(&self, window: WindowId, desktop: u32) {
+        self.0.send(Message::Copy(window, desktop));
     }
 
     /// Moves a window to the desktop the user is on, and then reports [`Report::Fetched`].
@@ -276,6 +303,8 @@ fn run(
         focus_memory: FocusMemory::default(),
         check_focus: None,
         focus_checks: 0,
+        restore_on_arrival: None,
+        restoring: None,
         listener,
         label: LabelHider::default(),
         overlay: None,
@@ -351,6 +380,10 @@ struct Engine {
     check_focus: Option<Instant>,
     /// How often to put that off while a popup has the focus.
     focus_checks: u32,
+    /// A minimized window to restore once the switch to its desktop arrives.
+    restore_on_arrival: Option<(WindowId, u32)>,
+    /// A minimized window whose async `SW_RESTORE` is in flight.
+    restoring: Option<WindowId>,
 
     listener: Listener,
     label: LabelHider,
@@ -409,6 +442,12 @@ impl Engine {
                 self.to_locate.remove(&window);
                 self.copies.end(window::hwnd(window));
                 self.focus_memory.closed(window);
+                if self.restore_on_arrival.is_some_and(|(w, _)| w == window) {
+                    self.restore_on_arrival = None;
+                }
+                if self.restoring == Some(window) {
+                    self.restoring = None;
+                }
             }
             Message::Jump(desktop) if desktop != self.switcher.target() => {
                 self.go(desktop, None, Instant::now());
@@ -419,17 +458,38 @@ impl Engine {
                 // The focus policy puts it on the desktop's remembered window, after the switch
                 // or, on the current desktop, when taking the focus back from the taskbar.
                 self.focus_memory.activated(desktop, window);
+                let hwnd = window::hwnd(window);
+                let minimized = unsafe { IsIconic(hwnd) }.as_bool();
+                self.restore_on_arrival = None;
+                self.restoring = None;
                 if desktop != self.switcher.target() {
                     self.go(desktop, None, Instant::now());
+                    if minimized && self.switcher.target() == desktop {
+                        self.restore_on_arrival = Some((window, desktop));
+                    }
+                } else if minimized {
+                    if self.moving {
+                        self.restore_on_arrival = Some((window, desktop));
+                    } else {
+                        let _ = unsafe { ShowWindowAsync(hwnd, SW_RESTORE) };
+                        self.restoring = Some(window);
+                    }
                 }
                 self.take_focus_back();
             }
-            Message::Send(window, desktop) => {
-                self.send(window::hwnd(window), desktop);
-                self.take_focus_back();
+            Message::Send {
+                window,
+                desktop,
+                refocus,
+            } => {
+                self.send(window::hwnd(window), desktop, refocus);
+                if refocus {
+                    self.take_focus_back();
+                }
             }
+            Message::Copy(window, desktop) => self.copy(window::hwnd(window), desktop),
             Message::Fetch(window) => {
-                self.send(window::hwnd(window), self.switcher.target());
+                self.send(window::hwnd(window), self.switcher.target(), true);
                 (self.report)(Report::Fetched);
             }
             Message::Quit => {}
@@ -700,6 +760,12 @@ impl Engine {
             if let Some(carried) = &mut self.carried {
                 carried.to = map.get(carried.to).unwrap_or(0);
             }
+            if let Some((_, desktop)) = &mut self.restore_on_arrival {
+                match map.get(*desktop) {
+                    Some(d) => *desktop = d,
+                    None => self.restore_on_arrival = None,
+                }
+            }
             self.with_copies("renumbering copied windows", |copies, vd| {
                 copies.remap(vd, &map)
             });
@@ -790,6 +856,9 @@ impl Engine {
         if to == self.switcher.target() {
             return;
         }
+        if self.restore_on_arrival.is_some_and(|(_, d)| d != to) {
+            self.restore_on_arrival = None;
+        }
         match (window, &mut self.carried) {
             (Some(window), Some(c)) if c.window == window && !c.dropped => c.to = to,
             (Some(window), _) => {
@@ -840,9 +909,22 @@ impl Engine {
             log::warn!("there is no desktop {}", desktop + 1);
             return;
         }
-        let Some(window) = self.window_to_act_on(press) else {
+        if let Some(window) = self.window_to_act_on(press) {
+            self.copy(window, desktop);
+        }
+    }
+
+    /// The same for any window, which [`Self::window_to_act_on`] has seen to if it's the focused
+    /// one.
+    fn copy(&mut self, window: HWND, desktop: u32) {
+        if self.vd.as_ref().is_none_or(|vd| desktop >= vd.count()) || !window::exists(window) {
             return;
-        };
+        }
+        if self.carried.as_ref().is_some_and(|c| c.window == window) {
+            self.settle_carried();
+        }
+        self.with_copies("unpinning", |copies, vd| copies.release(vd, window));
+        self.relocate(window);
         let copied = self.with_copies("copying a window", |copies, vd| {
             copies.add(vd, window, desktop)
         });
@@ -868,12 +950,12 @@ impl Engine {
 
     fn send_focused(&mut self, press: Press, desktop: u32) {
         if let Some(window) = self.window_to_act_on(press) {
-            self.send(window, desktop);
+            self.send(window, desktop, true);
         }
     }
 
     /// Moves the window to `desktop` only, which ends its copies.
-    fn send(&mut self, window: HWND, desktop: u32) {
+    fn send(&mut self, window: HWND, desktop: u32, refocus: bool) {
         self.relocate(window);
         if self.carried.as_ref().is_some_and(|c| c.window == window) {
             self.settle_carried();
@@ -898,7 +980,7 @@ impl Engine {
         if sent.is_some() {
             self.focus_memory.activated(desktop, window::id(window));
         }
-        if sent == Some(true) && desktop != self.switcher.current() {
+        if refocus && sent == Some(true) && desktop != self.switcher.current() {
             self.moved_focus = Some(Instant::now());
             self.check_focus = Some(Instant::now() + FOCUS_GRACE);
         }
@@ -993,6 +1075,17 @@ impl Engine {
         self.settle_carried();
         self.with_copies("unpinning copied windows", Copies::release_all);
         self.bring_copies(current);
+        if let Some((window, desktop)) = self.restore_on_arrival.take()
+            && desktop == current
+        {
+            let hwnd = window::hwnd(window);
+            if window::exists(hwnd) && unsafe { IsIconic(hwnd) }.as_bool() {
+                let _ = unsafe { ShowWindowAsync(hwnd, SW_RESTORE) };
+                self.restoring = Some(window);
+                self.check_focus = Some(Instant::now() + FOCUS_GRACE);
+                self.focus_checks = POPUP_CHECKS;
+            }
+        }
         self.correct_focus(After::Switch, current);
     }
 
@@ -1073,6 +1166,26 @@ impl Engine {
 
     /// Applies the focus policy, [`focus::correction`]. False if Windows wouldn't have it.
     fn correct_focus(&mut self, after: After, desktop: u32) -> bool {
+        if self.restore_on_arrival.is_some_and(|(_, d)| d == desktop) {
+            return false;
+        }
+        let restored = if let Some(window) = self.restoring {
+            let hwnd = window::hwnd(window);
+            if window::exists(hwnd) && unsafe { IsIconic(hwnd) }.as_bool() {
+                if self.focus_checks > 0 {
+                    return false;
+                }
+                self.restoring = None;
+                false
+            } else {
+                self.restoring = None;
+                self.focus_memory.activated(desktop, window);
+                true
+            }
+        } else {
+            false
+        };
+        let after = if restored { After::Switch } else { after };
         let state = window::focus_state();
         let candidates: Vec<WindowId> = window::focusable();
         if let Some(target) =
@@ -1085,7 +1198,14 @@ impl Engine {
             if self.focus_checks == 0 && window::focus(target) {
                 return true;
             }
-            self.with_vd("activating a window", |vd| vd.activate(target));
+            if self
+                .with_vd("activating a window", |vd| vd.activate(target))
+                .is_none()
+                && self.focus_checks > 0
+                && window::focus(target)
+            {
+                return true;
+            }
             return false;
         } else if state == Focused::Hidden {
             // Better the wallpaper than typing into a window nobody sees.

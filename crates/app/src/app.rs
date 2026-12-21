@@ -42,7 +42,7 @@ use crate::{
     hook::Hook,
     install,
     minimap::Minimap,
-    overview::Overview,
+    overview::{self, Overview},
     status, system,
     taskbar::Status,
     tray::{self, Tray},
@@ -67,8 +67,10 @@ enum Message {
     Engine(Report),
     Minimap(Status),
     Ui(Ui),
-    /// The overview's hotkey was pressed.
-    ToggleOverview,
+    /// The overview's hotkey was pressed, with what had the focus then (an `HWND`).
+    ToggleOverview(usize),
+    /// The overview has closed.
+    OverviewClosed,
     /// A key while a hotkey is being recorded, and whether it went down.
     Key(u16, bool),
     OpenSettings,
@@ -115,6 +117,10 @@ struct LogonTask {
 
 /// Fields are dropped in this order: first no more hotkeys, then the engine puts things back.
 struct App {
+    /// Closes before anything it uses goes.
+    overview: Overview,
+    /// If Win+Tab was pressed again while the overview was closing, reopen it once closed.
+    reopen_overview: Option<usize>,
     /// `None` if the window can't be created. Then Windows' own message loop runs.
     settings: Option<Settings>,
     status: status::Lines,
@@ -123,7 +129,6 @@ struct App {
     engine: EngineThread,
     /// After the engine, which shows what it says.
     wallpaper: WallpaperThread,
-    overview: Overview,
     /// A file dialog is open.
     picking: bool,
     tray: Tray,
@@ -199,7 +204,7 @@ pub fn run(quit: HANDLE) -> Result<()> {
     let overview = to_self.clone();
     let hook = Hook::start(
         move |press| match press.action {
-            Action::Overview => overview.send(Message::ToggleOverview),
+            Action::Overview => overview.send(Message::ToggleOverview(press.foreground)),
             _ => handle.hotkey(press),
         },
         move |vk, down| keys.send(Message::Key(vk, down)),
@@ -221,6 +226,7 @@ pub fn run(quit: HANDLE) -> Result<()> {
         engine,
         wallpaper,
         overview: Overview::default(),
+        reopen_overview: None,
         picking: false,
         tray,
         config: config.clone(),
@@ -301,6 +307,10 @@ impl App {
 
     fn apply(&mut self, config: Config) {
         log::info!("config changed");
+        if config.grid != self.config.grid {
+            self.reopen_overview = None;
+            self.overview.close();
+        }
         let logon = mem::take(&mut self.stand_in)
             || config.general.start_at_logon != self.config.general.start_at_logon;
         self.config = Arc::new(config);
@@ -410,6 +420,41 @@ impl App {
         self.to_self.send(Message::FocusSettings);
     }
 
+    /// Whether the hook has to look out for one of our windows having the focus.
+    fn own_windows_changed(&self) {
+        let open = self.settings.as_ref().is_some_and(Settings::is_visible)
+            || self.overview.is_open();
+        if let Some(hook) = &self.hook {
+            hook.own_window_open(open);
+        }
+    }
+
+    fn toggle_overview(&mut self, foreground: usize) {
+        if self.overview.is_open() {
+            if self.overview.is_closing() {
+                self.reopen_overview = match self.reopen_overview {
+                    None => Some(foreground),
+                    Some(_) => None,
+                };
+            } else {
+                self.overview.close();
+            }
+            return;
+        }
+        // Before it can get the focus.
+        if let Some(hook) = &self.hook {
+            hook.own_window_open(true);
+        }
+        let closed = self.to_self.clone();
+        self.overview.open(overview::Setup {
+            engine: self.engine.handle(),
+            tracker: self.minimap.as_ref().map(|m| m.tracker().clone()),
+            config: self.config.clone(),
+            foreground,
+            closed: Box::new(move || closed.send(Message::OverviewClosed)),
+        });
+    }
+
     fn handle_ui(&mut self, event: Ui) {
         match event {
             Ui::Config(config) => {
@@ -430,12 +475,7 @@ impl App {
                     hook.record(on);
                 }
             }
-            Ui::Closed => {
-                let open = self.settings.as_ref().is_some_and(Settings::is_visible);
-                if let Some(hook) = &self.hook {
-                    hook.own_window_open(open);
-                }
-            }
+            Ui::Closed => self.own_windows_changed(),
             Ui::StatusAction(status::INSTALL) => {
                 if let Err(e) = install::start_installer() {
                     log::error!("starting the installer: {e}");
@@ -508,7 +548,14 @@ impl App {
                     settings.key_event(vk, down);
                 }
             }
-            Message::ToggleOverview => self.overview.toggle(),
+            Message::ToggleOverview(foreground) => self.toggle_overview(foreground),
+            Message::OverviewClosed => {
+                self.overview.closed();
+                self.own_windows_changed();
+                if let Some(fg) = self.reopen_overview.take() {
+                    self.toggle_overview(fg);
+                }
+            }
             Message::OpenSettings => self.open_settings(),
             Message::FocusSettings => {
                 if let Some(window) = self.settings.as_ref().and_then(Settings::hwnd) {
@@ -529,6 +576,8 @@ impl App {
                 self.tray.notify(title, &why);
             }
             Message::Engine(Report::Unavailable(why)) => {
+                self.reopen_overview = None;
+                self.overview.close();
                 if mem::take(&mut self.available) {
                     self.apply_hotkeys();
                     self.tray.notify("Desktop hotkeys are switched off", &why);
@@ -576,10 +625,16 @@ impl App {
                     }
                 }
             }
-            Message::DisplayChanged => self.wallpaper.handle().display_changed(),
+            Message::DisplayChanged => {
+                self.reopen_overview = None;
+                self.overview.close();
+                self.wallpaper.handle().display_changed();
+            }
             Message::Resumed => self.wallpaper.handle().resumed(),
             Message::WallpaperSet => self.wallpaper.handle().wallpaper_set(),
             Message::TaskbarCreated => {
+                self.reopen_overview = None;
+                self.overview.close();
                 self.wallpaper.handle().taskbar_created();
                 if let Some(minimap) = &self.minimap {
                     minimap.taskbar_created();

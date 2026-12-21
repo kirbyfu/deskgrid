@@ -256,6 +256,27 @@ impl Model {
         self.drop_unused_icons();
     }
 
+    /// Everything told so far, for someone who starts listening now: the icons, then a
+    /// [`ToTap::Snapshot`]. Nothing until the desktops are known, as nothing has been told then.
+    pub fn replay(&self) -> Vec<ToTap> {
+        let Some((current_desktop, desktop_count)) = self.desktops else {
+            return Vec::new();
+        };
+        let icons = self.icons.iter();
+        let mut out: Vec<ToTap> = icons.map(|(id, i)| ToTap::Icon(*id, i.clone())).collect();
+        let order = self.sent_order();
+        let windows = order.iter().filter_map(|id| self.windows.get(id)?.sent.clone());
+        out.push(ToTap::Snapshot(State {
+            settings: self.settings,
+            current_desktop,
+            desktop_count,
+            monitors: self.monitors.clone(),
+            foreground: self.sent_foreground(),
+            windows: windows.collect(),
+        }));
+        out
+    }
+
     /// When to call [`flush`](Self::flush) next, if nothing else happens.
     pub fn deadline(&self) -> Option<Instant> {
         let locate = self.windows.values().filter_map(|t| t.locate);
@@ -871,6 +892,31 @@ mod tests {
         t.model.set_icon(WindowId(99), icon(3));
         t.flush();
         assert_eq!(sent(&t), 0);
+    }
+
+    #[test]
+    fn replayed_to_a_late_listener() {
+        let mut t = Test::new();
+        let late = |t: &Test| {
+            let mut mirror = Mirror::default();
+            for message in t.model.replay() {
+                mirror.apply(&message);
+            }
+            mirror
+        };
+        assert!(Model::new(Settings::default()).replay().is_empty());
+        t.model.set_icon(A, Some(Icon::new(1, 1, vec![1, 2, 3, 255]).unwrap()));
+        t.fake.foreground = Some(B);
+        t.event(Event::Activated, B);
+        t.facts(B).minimized = true;
+        t.event(Event::Vanished, B);
+        t.model.set_desktops(2, 6);
+        t.sleep();
+        let mirror = late(&t);
+        assert_eq!(mirror.state(), t.mirror.state());
+        let icon = mirror.window(A).unwrap().icon.unwrap();
+        assert_eq!(mirror.icon(icon), t.mirror.icon(icon));
+        assert_eq!(mirror.state().current_desktop, 2);
     }
 
     #[test]

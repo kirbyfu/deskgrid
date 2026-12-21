@@ -59,10 +59,10 @@ pub fn step(layout: &Layout, from: Hit, direction: Direction) -> Option<Hit> {
             }
             let apart = f64::from((s.0.max(span.0) - s.1.min(span.1)).max(0));
             let score = ahead + OUT_OF_LINE * apart + (c - across).abs() / 8.0;
-            Some((score, i, *hit))
+            Some((score, i.abs_diff(here), i, *hit))
         })
-        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
-        .map(|(_, _, hit)| hit)
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)))
+        .map(|(_, _, _, hit)| hit)
 }
 
 #[cfg(test)]
@@ -126,11 +126,22 @@ mod tests {
         i.windows = vec![
             window(1, max, Presence::Pinned),
             window(2, max, Presence::Pinned),
+            window(3, max, Presence::Pinned),
         ];
         let l = Layout::new(&i, Mode::Real);
-        // Bottom first: 2, then 1.
+        // Bottom first: 3, then 2, then 1.
+        assert_eq!(step(&l, tile(0, 0, 3), Right), Some(tile(0, 0, 2)));
         assert_eq!(step(&l, tile(0, 0, 2), Right), Some(tile(0, 0, 1)));
+        assert_eq!(step(&l, tile(0, 0, 1), Right), Some(tile(0, 1, 3)));
+        // Backward steps through the pile one by one: 1 -> 2 -> 3.
         assert_eq!(step(&l, tile(0, 0, 1), Left), Some(tile(0, 0, 2)));
-        assert_eq!(step(&l, tile(0, 0, 1), Right), Some(tile(0, 1, 2)));
+        assert_eq!(step(&l, tile(0, 0, 2), Left), Some(tile(0, 0, 3)));
+        assert_eq!(step(&l, tile(0, 0, 3), Left), None);
+        // Vertical stepping behaves the same way.
+        assert_eq!(step(&l, tile(0, 0, 3), Down), Some(tile(0, 0, 2)));
+        assert_eq!(step(&l, tile(0, 0, 2), Down), Some(tile(0, 0, 1)));
+        assert_eq!(step(&l, tile(0, 0, 1), Up), Some(tile(0, 0, 2)));
+        assert_eq!(step(&l, tile(0, 0, 2), Up), Some(tile(0, 0, 3)));
+        assert_eq!(step(&l, tile(0, 0, 3), Up), None);
     }
 }

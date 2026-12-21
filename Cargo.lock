@@ -916,6 +916,7 @@ version = "0.1.0"
 dependencies = [
  "deskgrid-core",
  "deskgrid-ipc",
+ "deskgrid-overview",
  "deskgrid-tracker",
  "deskgrid-ui",
  "log",
