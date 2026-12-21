@@ -1,0 +1,16 @@
+# Everything lives in the gitignored .tools/ folder; nothing is installed globally.
+# In a git worktree, symlink .tools to the main checkout's copy.
+[tools]
+rust = { version = "1.99.1", components = "rustfmt,clippy", profile = "minimal", targets = "x86_64-pc-windows-msvc" }
+# Links with the lld that ships inside the Rust toolchain. clang-cl, llvm-lib and llvm-rc come from the system's clang/llvm.
+"github:rust-cross/cargo-xwin" = "0.24.2"
+just = "1.58.0"
+
+[settings.rust]
+rustup_home = "~/.local/share/mise/rustup-home"
+
+[env]
+CARGO_HOME = "{{config_root}}/.tools/cargo"
+XWIN_CACHE_DIR = "{{config_root}}/.tools/xwin"
+# The host runs a 16 GB VM alongside builds.
+CARGO_BUILD_JOBS = "6"

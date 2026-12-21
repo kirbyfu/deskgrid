@@ -1,0 +1,504 @@
+import { AboutSlint, Button, ComboBox, LineEdit, Palette, ScrollView, Slider, SpinBox, Switch } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Caption, Card, NavItem } from "parts.slint";
+import { Hotkeys, HotkeysPage, HotkeyGroup, HotkeyRow } from "hotkeys.slint";
+import { WallpaperDesktop, WallpaperMonitor, WallpaperPage, WallpapersPage, WallpaperTile } from "wallpapers.slint";
+
+export { Hotkeys, HotkeyGroup, HotkeyRow, Palette, WallpaperDesktop, WallpaperMonitor, WallpaperPage, WallpaperTile }
+
+export struct StatusLine {
+    text: string,
+    // Label of the button, if any.
+    action: string,
+}
+
+export global Settings {
+    in-out property <int> rows: 2;
+    in-out property <int> columns: 3;
+    in-out property <bool> wrap: true;
+    in property <int> max-side: 10;
+    in property <int> max-desktops: 32;
+    callback grid-edited;
+
+    // Positions in the lists shown.
+    in-out property <int> taskbars;
+    in-out property <int> tint;
+    in-out property <float> size: 100;
+    in property <float> min-size: 50;
+    in property <float> max-size: 300;
+    in-out property <int> background;
+    // As typed: "#rrggbb".
+    in-out property <string> colour: "#202020";
+    in-out property <float> opacity: 100;
+    callback minimap-edited;
+
+    in-out property <bool> start-at-logon: true;
+    callback start-at-logon-toggled;
+    in property <[StatusLine]> status;
+    callback status-action(index: int);
+    in property <string> version;
+}
+
+component GridPreview inherits Rectangle {
+    private property <length> gap: 4px;
+    private property <length> cell-height: min(72px, (self.height - (Settings.rows - 1) * gap) / Settings.rows, (self.width - (Settings.columns - 1) * gap) / Settings.columns / 1.6);
+    private property <length> cell-width: cell-height * 1.6;
+
+    height: 180px;
+    accessible-role: image;
+    accessible-label: Settings.rows + " rows of " + Settings.columns + " desktops, numbered from left to right and top to bottom";
+
+    for row in Settings.rows: line := Rectangle {
+        property <int> first: row * Settings.columns + 1;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - Settings.rows * (root.cell-height + root.gap) + root.gap) / 2 + row * (root.cell-height + root.gap);
+        width: Settings.columns * (root.cell-width + root.gap) - root.gap;
+        height: root.cell-height;
+
+        for column in Settings.columns: Rectangle {
+            x: column * (root.cell-width + root.gap);
+            width: root.cell-width;
+            border-radius: 3px;
+            border-width: 1px;
+            border-color: Theme.field-border;
+            background: Theme.field;
+
+            Text {
+                text: line.first + column;
+                color: Theme.text;
+                font-size: min(16px, root.cell-height * 0.75);
+                accessible-role: none;
+            }
+        }
+    }
+}
+
+component GridPage inherits VerticalLayout {
+    spacing: 4px;
+
+    Rectangle {
+        vertical-stretch: 0;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: Theme.card-border;
+        background: Theme.card;
+
+        VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+
+            GridPreview { }
+
+            Caption {
+                horizontal-alignment: center;
+                text: (Settings.rows * Settings.columns == 1 ? "1 desktop" : Settings.rows * Settings.columns + " desktops") + ", " + Settings.max-desktops + " at most";
+            }
+        }
+    }
+
+    Card {
+        title: "Rows";
+
+        SpinBox {
+            width: 128px;
+            minimum: 1;
+            maximum: min(Settings.max-side, floor(Settings.max-desktops / max(1, Settings.columns)));
+            value <=> Settings.rows;
+            accessible-label: "Rows";
+            edited => {
+                Settings.grid-edited();
+            }
+        }
+    }
+
+    Card {
+        title: "Columns";
+
+        SpinBox {
+            width: 128px;
+            minimum: 1;
+            maximum: min(Settings.max-side, floor(Settings.max-desktops / max(1, Settings.rows)));
+            value <=> Settings.columns;
+            accessible-label: "Columns";
+            edited => {
+                Settings.grid-edited();
+            }
+        }
+    }
+
+    Card {
+        title: "Wrap around";
+        description: "Going past an edge leads to the other end of the same row or column";
+
+        Switch {
+            checked <=> Settings.wrap;
+            accessible-label: "Wrap around";
+            toggled => {
+                Settings.grid-edited();
+            }
+        }
+    }
+}
+
+component MinimapPage inherits VerticalLayout {
+    spacing: 4px;
+
+    Card {
+        title: "Show on";
+
+        ComboBox {
+            width: 180px;
+            model: ["Main taskbar", "All taskbars"];
+            current-index <=> Settings.taskbars;
+            accessible-label: "Show on";
+            selected => {
+                Settings.minimap-edited();
+            }
+        }
+    }
+
+    Card {
+        title: "Background";
+        description: "Shades of the taskbar blend in with any taskbar, transparent ones included";
+
+        ComboBox {
+            width: 180px;
+            model: ["Taskbar", "Classic grey", "Custom colour"];
+            current-index <=> Settings.background;
+            accessible-label: "Background";
+            selected => {
+                Settings.minimap-edited();
+            }
+        }
+    }
+
+    if Settings.background == 2: Card {
+        title: "Colour";
+        description: "Like #202020, and how much of the taskbar it covers";
+
+        HorizontalLayout {
+            spacing: 12px;
+
+            LineEdit {
+                width: 96px;
+                text <=> Settings.colour;
+                accessible-label: "Colour";
+                edited => {
+                    Settings.minimap-edited();
+                }
+            }
+
+            Text {
+                width: 44px;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                text: round(Settings.opacity) + "%";
+                color: Theme.text;
+                accessible-role: none;
+            }
+
+            Slider {
+                width: 120px;
+                minimum: 0;
+                maximum: 100;
+                step: 5;
+                value <=> Settings.opacity;
+                accessible-label: "Opacity";
+                released => {
+                    Settings.minimap-edited();
+                }
+            }
+        }
+    }
+
+    Card {
+        title: "Window colours";
+        description: "Soft tint colours each window after its icon";
+
+        ComboBox {
+            width: 180px;
+            model: ["Soft tint", "Neutral"];
+            current-index <=> Settings.tint;
+            accessible-label: "Window colours";
+            selected => {
+                Settings.minimap-edited();
+            }
+        }
+    }
+
+    Card {
+        title: "Width";
+        description: "The height follows the taskbar";
+
+        HorizontalLayout {
+            spacing: 12px;
+
+            Text {
+                width: 44px;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                text: round(Settings.size) + "%";
+                color: Theme.text;
+                accessible-role: none;
+            }
+
+            Slider {
+                width: 180px;
+                minimum: Settings.min-size;
+                maximum: Settings.max-size;
+                step: 10;
+                value <=> Settings.size;
+                accessible-label: "Width";
+                // Not while dragging: every change is saved.
+                released => {
+                    Settings.minimap-edited();
+                }
+            }
+        }
+    }
+}
+
+component StatusBar inherits Rectangle {
+    in property <StatusLine> status;
+    callback action;
+
+    vertical-stretch: 0;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: Theme.card-border;
+    background: Theme.caution-background;
+
+    HorizontalLayout {
+        padding: 10px;
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+
+        Image {
+            width: 16px;
+            source: @image-url("icons/warning.svg");
+            colorize: Theme.caution;
+            accessible-role: none;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            min-height: 32px;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            text: root.status.text;
+            color: Theme.text;
+        }
+
+        if root.status.action != "": VerticalLayout {
+            alignment: center;
+
+            Button {
+                text: root.status.action;
+                clicked => {
+                    root.action();
+                }
+            }
+        }
+    }
+}
+
+component GeneralPage inherits VerticalLayout {
+    spacing: 4px;
+
+    for status[i] in Settings.status: StatusBar {
+        status: status;
+        action => {
+            Settings.status-action(i);
+        }
+    }
+
+    Card {
+        title: "Start when I sign in";
+
+        Switch {
+            checked <=> Settings.start-at-logon;
+            accessible-label: "Start when I sign in";
+            toggled => {
+                Settings.start-at-logon-toggled();
+            }
+        }
+    }
+
+    Card {
+        title: "deskgrid";
+        description: "Version " + Settings.version;
+
+        // Slint's licence asks for this. A click would open a browser with our administrator rights,
+        // so it never gets there.
+        Rectangle {
+            width: 170px;
+            height: 120px;
+
+            AboutSlint { }
+
+            TouchArea { }
+        }
+    }
+}
+
+export component SettingsWindow inherits Window {
+    in-out property <int> page;
+    private property <[string]> titles: ["Grid", "Hotkeys", "Minimap", "Wallpapers", "General"];
+
+    // Takes the focus off every control, which also stops the blinking text cursor.
+    public function release-focus() {
+        rest.focus();
+    }
+
+    changed page => {
+        Hotkeys.cancel-any();
+    }
+
+    function go-to(page: int) {
+        root.page = page;
+        scroll.content-y = 0;
+    }
+
+    in property <image> app-icon;
+
+    title: "deskgrid settings";
+    icon: root.app-icon;
+    default-font-size: 14px;
+    preferred-width: 820px;
+    preferred-height: 640px;
+    min-width: 600px;
+    min-height: 400px;
+    background: Theme.window;
+
+    rest := FocusScope {
+        width: 0px;
+        height: 0px;
+        focus-on-tab-navigation: false;
+    }
+
+    HorizontalLayout {
+        VerticalLayout {
+            width: 200px;
+            padding: 8px;
+            padding-top: 16px;
+            spacing: 4px;
+            alignment: start;
+            accessible-role: tab-list;
+
+            nav0 := NavItem {
+                text: root.titles[0];
+                icon: @image-url("icons/grid.svg");
+                selected: root.page == 0;
+                clicked => {
+                    root.go-to(0);
+                }
+                move(step) => {
+                    if step > 0 {
+                        root.go-to(1);
+                        nav1.take-focus();
+                    }
+                }
+            }
+
+            nav1 := NavItem {
+                text: root.titles[1];
+                icon: @image-url("icons/hotkeys.svg");
+                selected: root.page == 1;
+                clicked => {
+                    root.go-to(1);
+                }
+                move(step) => {
+                    root.go-to(1 + step);
+                    if step > 0 {
+                        nav2.take-focus();
+                    } else {
+                        nav0.take-focus();
+                    }
+                }
+            }
+
+            nav2 := NavItem {
+                text: root.titles[2];
+                icon: @image-url("icons/minimap.svg");
+                selected: root.page == 2;
+                clicked => {
+                    root.go-to(2);
+                }
+                move(step) => {
+                    root.go-to(2 + step);
+                    if step > 0 {
+                        nav3.take-focus();
+                    } else {
+                        nav1.take-focus();
+                    }
+                }
+            }
+
+            nav3 := NavItem {
+                text: root.titles[3];
+                icon: @image-url("icons/wallpaper.svg");
+                selected: root.page == 3;
+                clicked => {
+                    root.go-to(3);
+                }
+                move(step) => {
+                    root.go-to(3 + step);
+                    if step > 0 {
+                        nav4.take-focus();
+                    } else {
+                        nav2.take-focus();
+                    }
+                }
+            }
+
+            nav4 := NavItem {
+                text: root.titles[4];
+                icon: @image-url("icons/general.svg");
+                selected: root.page == 4;
+                badge: Settings.status.length > 0;
+                clicked => {
+                    root.go-to(4);
+                }
+                move(step) => {
+                    if step < 0 {
+                        root.go-to(3);
+                        nav3.take-focus();
+                    }
+                }
+            }
+        }
+
+        VerticalLayout {
+            padding-top: 16px;
+            horizontal-stretch: 1;
+
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-bottom: 16px;
+
+                Text {
+                    text: root.titles[root.page];
+                    font-size: 28px;
+                    font-weight: 600;
+                    color: Theme.text;
+                }
+            }
+
+            scroll := ScrollView {
+                VerticalLayout {
+                    alignment: start;
+                    padding-left: 16px;
+                    padding-right: 24px;
+                    padding-bottom: 24px;
+
+                    if root.page == 0: GridPage { }
+                    if root.page == 1: HotkeysPage { }
+                    if root.page == 2: MinimapPage { }
+                    if root.page == 3: WallpapersPage { }
+                    if root.page == 4: GeneralPage { }
+                }
+            }
+        }
+    }
+}

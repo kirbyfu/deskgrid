@@ -1,0 +1,16 @@
+[package]
+name = "deskgrid-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = ["config"]
+# The TOML config schema. The taskbar DLL turns this off to stay small.
+config = ["dep:serde", "dep:toml", "dep:toml_edit"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"], optional = true }
+toml = { version = "1", optional = true }
+toml_edit = { version = "0.25", optional = true }

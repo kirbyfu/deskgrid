@@ -1,0 +1,205 @@
+import { FocusRing, Theme } from "theme.slint";
+
+export component Caption inherits Text {
+    font-size: 12px;
+    color: Theme.text-secondary;
+    wrap: word-wrap;
+}
+
+// A setting: name and explanation on the left, its control on the right.
+export component Card inherits Rectangle {
+    in property <string> title;
+    in property <string> description;
+
+    min-height: 64px;
+    vertical-stretch: 0;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: Theme.card-border;
+    background: Theme.card;
+
+    HorizontalLayout {
+        padding: 12px;
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 24px;
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 1px;
+
+            Text {
+                text: root.title;
+                color: Theme.text;
+                // The control says it.
+                accessible-role: none;
+            }
+
+            if root.description != "": Caption {
+                text: root.description;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+
+            @children
+        }
+    }
+}
+
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> tooltip;
+    // For screen readers, with what it applies to.
+    in property <string> label;
+    in property <bool> enabled: true;
+    out property <bool> has-focus: focus.has-focus;
+    callback clicked;
+
+    width: 32px;
+    height: 32px;
+    border-radius: 4px;
+    background: !root.enabled ? transparent : touch.pressed ? Theme.pressed : touch.has-hover ? Theme.hover : transparent;
+
+    accessible-role: button;
+    accessible-enabled: root.enabled;
+    accessible-label: root.label;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
+
+    if root.enabled: Image {
+        width: 14px;
+        height: 14px;
+        source: root.icon;
+        colorize: Theme.text-secondary;
+        accessible-role: none;
+    }
+
+    if root.enabled && focus.has-focus: FocusRing { }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+
+        if root.enabled: Tooltip {
+            text: @markdown("\{root.tooltip}");
+        }
+    }
+
+    focus := FocusScope {
+        x: 0;
+        width: 0px;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if !event.repeat && (event.text == Key.Space || event.text == Key.Return) {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+export component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <image> icon;
+    in property <bool> selected;
+    // Something there needs attention.
+    in property <bool> badge;
+    callback clicked;
+    callback move(step: int);
+
+    public function take-focus() {
+        focus.focus();
+    }
+
+    height: 36px;
+    border-radius: 4px;
+    background: touch.pressed ? Theme.pressed : root.selected || touch.has-hover ? Theme.hover : transparent;
+
+    accessible-role: tab;
+    accessible-label: root.text;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.selected;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    if root.selected: Rectangle {
+        x: 0;
+        width: 3px;
+        height: 16px;
+        border-radius: 1.5px;
+        background: Theme.accent;
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 14px;
+
+        Image {
+            width: 16px;
+            source: root.icon;
+            colorize: Theme.text;
+            accessible-role: none;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            text: root.text;
+            color: Theme.text;
+            accessible-role: none;
+        }
+
+        if root.badge: VerticalLayout {
+            alignment: center;
+
+            Rectangle {
+                width: 8px;
+                height: 8px;
+                border-radius: 4px;
+                background: Theme.caution;
+            }
+        }
+    }
+
+    if focus.has-focus: FocusRing { }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    focus := FocusScope {
+        x: 0;
+        width: 0px;
+        // Only the current page is a tab stop; the arrow keys go to the others.
+        focus-on-tab-navigation: root.selected;
+        key-pressed(event) => {
+            if event.text == Key.Space || event.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            if event.text == Key.UpArrow {
+                root.move(-1);
+                return accept;
+            }
+            if event.text == Key.DownArrow {
+                root.move(1);
+                return accept;
+            }
+            reject
+        }
+    }
+}

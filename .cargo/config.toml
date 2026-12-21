@@ -1,0 +1,9 @@
+[target.x86_64-pc-windows-msvc]
+rustflags = [
+    # Static CRT: no VC++ runtime needed on the target PC.
+    "-C", "target-feature=+crt-static",
+    # The static CRT's own PDBs aren't in the SDK download; don't warn about each object.
+    "-C", "link-arg=/ignore:4099",
+    # Reproducible output, so deploy sees an unchanged DLL as unchanged.
+    "-C", "link-arg=/Brepro",
+]

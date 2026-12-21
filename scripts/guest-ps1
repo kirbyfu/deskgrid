@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# usage: guest-ps1 ACTION [ARGS]   run an action of guest/deskgrid.ps1 in the VM
+exec "$(dirname "$0")/vm" ps1 "$(dirname "$0")/guest/deskgrid.ps1" "$@"

@@ -1,0 +1,28 @@
+1 24 "deskgrid.manifest"
+1 ICON "deskgrid.ico"
+
+1 VERSIONINFO
+FILEVERSION @NUMBERS@
+PRODUCTVERSION @NUMBERS@
+FILEOS 0x40004L
+FILETYPE 0x1L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            // Windows shows this as the sender of notifications, in Task Manager and the like.
+            VALUE "FileDescription", "deskgrid"
+            VALUE "ProductName", "deskgrid"
+            VALUE "CompanyName", "deskgrid"
+            VALUE "FileVersion", "@VERSION@"
+            VALUE "ProductVersion", "@VERSION@"
+            VALUE "InternalName", "deskgrid"
+            VALUE "OriginalFilename", "deskgrid.exe"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

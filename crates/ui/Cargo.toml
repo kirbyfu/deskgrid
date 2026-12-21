@@ -1,0 +1,26 @@
+[package]
+name = "deskgrid-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+deskgrid-core = { path = "../core" }
+log.workspace = true
+
+[dependencies.slint]
+version = "1.19"
+default-features = false
+features = ["compat-1-2", "std", "backend-winit", "renderer-software", "accessibility", "unstable-winit-030"]
+
+[dev-dependencies]
+png = "0.18"
+i-slint-backend-testing = "1.19"
+
+[target.'cfg(windows)'.dependencies.windows]
+workspace = true
+features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_Input", "Win32_UI_WindowsAndMessaging"]
+
+[build-dependencies]
+slint-build = "1.19"

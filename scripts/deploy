@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# usage: deploy RELEASE_DIR   install the built exe, which contains the DLL, into the VM and start it
+set -euo pipefail
+here=$(dirname "$0")
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+# scp -r onto C:/ always ends up as C:\deskgrid-stage, whether or not it exists.
+mkdir "$tmp/deskgrid-stage"
+cp -p "$1"/deskgrid.{exe,pdb} "$1"/deskgrid_tap.pdb "$tmp/deskgrid-stage/"
+"$here/vm" push "$tmp/deskgrid-stage" C:/
+"$here/guest-ps1" deploy

@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# The one VM this project may touch. WINVM points at the VM driver; default: winvm on PATH.
+exec "${WINVM:-winvm}" --vm win11 "$@"

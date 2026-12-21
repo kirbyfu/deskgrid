@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Start the VM so that it outlives the agent session or terminal that starts it: QEMU lives in the
+# cgroup of libvirt's daemon, which otherwise belongs to whoever happened to launch it first.
+set -euo pipefail
+unit=deskgrid-virtqemud.service
+vm=$(dirname "$0")/vm
+if [[ $("$vm" status | sed -n 's/^state: *//p') != running ]]; then
+    if ! systemctl --user --quiet is-active $unit; then
+        if virsh -q -c qemu:///session list --name | grep -q .; then
+            echo "vm-start: other VMs are running, not replacing their libvirt daemon" >&2
+        else
+            # Nothing depends on an idle daemon; it starts on demand and exits by itself.
+            pkill -x -u "$USER" virtqemud || true
+            while pgrep -x -u "$USER" virtqemud >/dev/null; do sleep 0.1; done
+            systemd-run --user --quiet --collect --unit=$unit virtqemud --timeout 120
+            sleep 1
+        fi
+    fi
+    "$vm" start
+fi
+"$vm" status

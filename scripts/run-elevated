@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# usage: run-elevated EXE [ARGS...]
+# Run EXE elevated on the VM desktop, print its output and exit with its exit code. EXE is a local
+# file (copied to C:\deskgrid-run) or a path in the guest. After TIMEOUT seconds (default 60) it is
+# left running. Output stays in C:\deskgrid-run\NAME.out / .err.
+set -euo pipefail
+here=$(dirname "$0")
+exe=${1:?usage: run-elevated EXE [ARGS...]}; shift
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/deskgrid-run"
+if [[ -f $exe ]]; then
+    name=$(basename "$exe" .exe)
+    cp -p "$exe" "$tmp/deskgrid-run/"
+    [[ ! -f ${exe%.exe}.pdb ]] || cp -p "${exe%.exe}.pdb" "$tmp/deskgrid-run/"
+    guest="C:\\deskgrid-run\\$name.exe"
+elif [[ $exe == ?:* ]]; then
+    guest=$exe; name=${exe##*[\\/]}; name=${name%.exe}
+else
+    echo "run-elevated: no such file: $exe" >&2; exit 2
+fi
+# Arguments travel in a file, as one Windows command line, so no shell in between can mangle them.
+jq -n --arg exe "$guest" --args '{exe: $exe, args: ($ARGS.positional
+    | map(if . == "" or test("[\\s\"]") then "\"" + gsub("\""; "\\\"") + "\"" else . end) | join(" "))}' \
+    -- "$@" > "$tmp/deskgrid-run/$name.json"
+# A previous run still going would keep its exe locked.
+"$here/guest-ps1" kill-run "$name"
+"$here/vm" push "$tmp/deskgrid-run" C:/
+"$here/guest-ps1" run "$name" "${TIMEOUT:-60}"

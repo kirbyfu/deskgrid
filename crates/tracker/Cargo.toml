@@ -1,0 +1,10 @@
+[package]
+name = "deskgrid-tracker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+deskgrid-core = { path = "../core" }
+deskgrid-ipc = { path = "../ipc" }

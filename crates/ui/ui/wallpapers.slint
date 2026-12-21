@@ -1,0 +1,312 @@
+import { Button, ComboBox, Switch } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Caption, Card } from "parts.slint";
+
+// A monitor, as a fraction of the area that all of them take together.
+export struct WallpaperMonitor {
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    name: string,
+}
+
+// What one monitor of one desktop shows.
+export struct WallpaperTile {
+    has-picture: bool,
+    // False while there is no thumbnail yet; then the name shows.
+    has-image: bool,
+    image: image,
+    name: string,
+    // The part of the thumbnail that shows, in its pixels.
+    clip-x: int,
+    clip-y: int,
+    clip-w: int,
+    clip-h: int,
+    // Where on the monitor it goes, as fractions; black around it.
+    to-x: float,
+    to-y: float,
+    to-w: float,
+    to-h: float,
+}
+
+export struct WallpaperDesktop {
+    tiles: [WallpaperTile],
+}
+
+export global WallpaperPage {
+    in-out property <bool> enabled;
+    callback enabled-toggled;
+
+    in property <[WallpaperMonitor]> monitors;
+    // Width over height of the area of all monitors.
+    in property <float> aspect: 1.78;
+    in property <int> columns: 3;
+    in property <[WallpaperDesktop]> desktops;
+
+    // The monitor of a desktop that the card below the grid is about.
+    in property <int> desktop;
+    in property <int> monitor;
+    callback select(desktop: int, monitor: int);
+
+    in property <string> title;
+    in property <bool> has-picture;
+    in property <string> picture;
+    in property <string> origin;
+    in property <[string]> fits;
+    in property <int> fit;
+    in property <string> memory;
+    callback choose;
+    callback fit-chosen(index: int);
+    callback every-desktop;
+    callback every-monitor;
+    callback clear;
+}
+
+component MonitorTile inherits Rectangle {
+    in property <WallpaperTile> tile;
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked;
+
+    border-radius: 2px;
+    clip: true;
+    background: root.tile.has-picture ? #000000 : Theme.field;
+    accessible-role: button;
+    accessible-label: root.label + (root.tile.has-picture ? ": " + root.tile.name : ": Windows' wallpaper");
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    if root.tile.has-image: Image {
+        x: root.tile.to-x * root.width;
+        y: root.tile.to-y * root.height;
+        width: root.tile.to-w * root.width;
+        height: root.tile.to-h * root.height;
+        source: root.tile.image;
+        source-clip-x: root.tile.clip-x;
+        source-clip-y: root.tile.clip-y;
+        source-clip-width: root.tile.clip-w;
+        source-clip-height: root.tile.clip-h;
+        image-fit: fill;
+        accessible-role: none;
+    }
+
+    if root.tile.has-picture && !root.tile.has-image: Text {
+        x: 4px;
+        width: root.width - 8px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+        font-size: 10px;
+        color: #ffffff;
+        text: root.tile.name;
+        accessible-role: none;
+    }
+
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: root.selected ? 2px : touch.has-hover ? 1px : 1px;
+        border-color: root.selected ? Theme.accent : touch.has-hover ? Theme.field-edge : Theme.field-border;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component DesktopGrid inherits Rectangle {
+    private property <length> gap: 12px;
+    private property <length> label-height: 18px;
+    private property <int> columns: max(1, WallpaperPage.columns);
+    private property <int> rows: ceil(WallpaperPage.desktops.length / columns);
+    private property <length> cell-width: min(180px, (self.width - (columns - 1) * gap) / columns);
+    private property <length> cell-height: cell-width / max(0.2, min(5, WallpaperPage.aspect));
+    private property <length> used-width: columns * (cell-width + gap) - gap;
+
+    height: rows * (cell-height + label-height + gap) - gap;
+
+    for desktop[d] in WallpaperPage.desktops: Rectangle {
+        x: (parent.width - root.used-width) / 2 + mod(d, root.columns) * (root.cell-width + root.gap);
+        y: floor(d / root.columns) * (root.cell-height + root.label-height + root.gap);
+        width: root.cell-width;
+        height: root.cell-height + root.label-height;
+
+        for monitor[m] in WallpaperPage.monitors: MonitorTile {
+            x: monitor.x * root.cell-width + 1px;
+            y: monitor.y * root.cell-height + 1px;
+            width: max(4px, monitor.w * root.cell-width - 2px);
+            height: max(4px, monitor.h * root.cell-height - 2px);
+            tile: desktop.tiles[m];
+            label: "Desktop " + (d + 1) + ", " + monitor.name;
+            selected: WallpaperPage.desktop == d && WallpaperPage.monitor == m;
+            clicked => {
+                WallpaperPage.select(d, m);
+            }
+        }
+
+        Text {
+            y: root.cell-height + 2px;
+            height: root.label-height - 2px;
+            width: parent.width;
+            horizontal-alignment: center;
+            font-size: 12px;
+            color: WallpaperPage.desktop == d ? Theme.text : Theme.text-secondary;
+            text: d + 1;
+            accessible-role: none;
+        }
+    }
+}
+
+export component WallpapersPage inherits VerticalLayout {
+    spacing: 4px;
+
+    Card {
+        title: "Wallpaper per desktop";
+        description: "Pictures for each desktop and monitor, changed together with the desktop. Where there is none, Windows' wallpaper shows.";
+
+        Switch {
+            checked <=> WallpaperPage.enabled;
+            accessible-label: "Wallpaper per desktop";
+            toggled => {
+                WallpaperPage.enabled-toggled();
+            }
+        }
+    }
+
+    Rectangle {
+        vertical-stretch: 0;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: Theme.card-border;
+        background: Theme.card;
+
+        VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+
+            if WallpaperPage.monitors.length == 0: Caption {
+                horizontal-alignment: center;
+                text: "Finding the monitors…";
+            }
+
+            if WallpaperPage.monitors.length > 0: DesktopGrid { }
+
+            Caption {
+                horizontal-alignment: center;
+                text: WallpaperPage.memory;
+            }
+        }
+    }
+
+    if WallpaperPage.monitors.length > 0: Rectangle {
+        vertical-stretch: 0;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: Theme.card-border;
+        background: Theme.card;
+
+        VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                spacing: 24px;
+
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    spacing: 1px;
+
+                    Text {
+                        text: WallpaperPage.title;
+                        color: Theme.text;
+                        font-weight: 600;
+                    }
+
+                    Text {
+                        text: WallpaperPage.picture;
+                        color: Theme.text;
+                        overflow: elide;
+                    }
+
+                    Caption {
+                        text: WallpaperPage.origin;
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: center;
+
+                    Button {
+                        text: "Choose picture…";
+                        primary: true;
+                        clicked => {
+                            WallpaperPage.choose();
+                        }
+                    }
+                }
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.divider;
+            }
+
+            HorizontalLayout {
+                spacing: 24px;
+
+                Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    text: "Fit";
+                    color: Theme.text;
+                    accessible-role: none;
+                }
+
+                ComboBox {
+                    width: 200px;
+                    enabled: WallpaperPage.has-picture;
+                    model: WallpaperPage.fits;
+                    current-index: WallpaperPage.fit;
+                    accessible-label: "Fit";
+                    selected => {
+                        WallpaperPage.fit-chosen(self.current-index);
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+
+                Button {
+                    text: "Use on every desktop";
+                    enabled: WallpaperPage.has-picture;
+                    clicked => {
+                        WallpaperPage.every-desktop();
+                    }
+                }
+
+                Button {
+                    text: "Use on every monitor";
+                    enabled: WallpaperPage.has-picture && WallpaperPage.monitors.length > 1;
+                    clicked => {
+                        WallpaperPage.every-monitor();
+                    }
+                }
+
+                Button {
+                    text: "Clear";
+                    enabled: WallpaperPage.has-picture;
+                    clicked => {
+                        WallpaperPage.clear();
+                    }
+                }
+            }
+        }
+    }
+}
