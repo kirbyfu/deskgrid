@@ -126,6 +126,7 @@ for example Alt+7 stays free for other programs.
 | Send the focused window to desktop N | Alt+1–6 |
 | Copy the focused window to desktop N | Alt+Shift+1–6 |
 | Pin the focused window to every desktop | Alt+Shift+0 |
+| Show or hide the overview of all desktops (instead of Task View; clear to give it back) | Win+Tab |
 | Windows' switch left / right (now without animation) | Win+Ctrl+Left / Right |
 | Windows' new desktop / close desktop (blocked; clear to give them back) | Win+Ctrl+D / Win+Ctrl+F4 |
 

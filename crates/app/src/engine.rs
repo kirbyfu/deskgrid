@@ -109,7 +109,7 @@ const STALE_FOR_WINDOWS: Duration = Duration::from_millis(500);
 
 fn is_stale(action: Action, age: Duration) -> bool {
     match action {
-        Action::Switch(_) | Action::JumpTo(_) | Action::Swallow => age > STALE,
+        Action::Switch(_) | Action::JumpTo(_) | Action::Swallow | Action::Overview => age > STALE,
         Action::TakeAlong(_) | Action::SendTo(_) | Action::CopyTo(_) | Action::Pin => {
             age > STALE_FOR_WINDOWS
         }
@@ -771,7 +771,8 @@ impl Engine {
             Action::SendTo(desktop) => self.send_focused(press, desktop),
             Action::CopyTo(desktop) => self.copy_focused(press, desktop),
             Action::Pin => self.pin_focused(press),
-            Action::Swallow => {}
+            // The main thread gets those, see `app::run`.
+            Action::Swallow | Action::Overview => {}
         }
     }
 

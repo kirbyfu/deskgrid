@@ -1,6 +1,6 @@
 //! deskgrid's main app. Threads:
 //!
-//! - **main** ([`app`]): tray, config, messages from Windows, settings window.
+//! - **main** ([`app`]): tray, config, messages from Windows, settings window, [`overview`].
 //! - **engine** ([`engine`]): owns the desktops and carries out the hotkeys.
 //! - **listener** ([`listener`]): passes window events on to the engine.
 //! - **hook** ([`hook`]): the keyboard hook, which must never wait for anything.
@@ -29,6 +29,7 @@ pub mod logger;
 pub mod mailbox;
 pub mod minimap;
 pub mod overlay;
+pub mod overview;
 pub mod status;
 pub mod system;
 pub mod taskbar;

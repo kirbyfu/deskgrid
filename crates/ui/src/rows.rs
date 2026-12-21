@@ -67,6 +67,11 @@ pub fn groups(desktops: u32) -> Vec<Group> {
             vec![(Slot::Pin, "All desktops".into())],
         ),
         group(
+            "Overview",
+            "All desktops at once. Press again to close it",
+            vec![(Slot::Overview, "Show or hide".into())],
+        ),
+        group(
             "Windows' own shortcuts",
             "Clear one to let Windows handle it again",
             vec![
@@ -89,6 +94,7 @@ pub fn name(slot: Slot) -> String {
         Slot::SendTo(d) => format!("Send to desktop {}", d + 1),
         Slot::CopyTo(d) => format!("Copy to desktop {}", d + 1),
         Slot::Pin => "Pin to all desktops".into(),
+        Slot::Overview => "Show the overview".into(),
         Slot::WinSwitchLeft => "Move left (Windows' shortcut)".into(),
         Slot::WinSwitchRight => "Move right (Windows' shortcut)".into(),
         Slot::BlockNewDesktop => "Block adding a desktop".into(),

@@ -38,6 +38,7 @@ pub mod vk {
     pub const F1: u16 = 0x70;
     pub const F4: u16 = 0x73;
     pub const F24: u16 = 0x87;
+    pub const TAB: u16 = 0x09;
     pub const NUMPAD0: u16 = 0x60;
 }
 
@@ -59,7 +60,7 @@ const KEY_NAMES: &[(u16, &str)] = &[
     (0x2e, "Delete"),
     (0x2e, "Del"),
     (0x20, "Space"),
-    (0x09, "Tab"),
+    (vk::TAB, "Tab"),
     (0x0d, "Enter"),
     (0x0d, "Return"),
     (0x1b, "Esc"),
@@ -236,6 +237,8 @@ pub enum Action {
     Switch(Direction),
     /// Switch, taking the focused window along.
     TakeAlong(Direction),
+    /// Show the overview of all desktops, or hide it if it's showing.
+    Overview,
     /// Keep the keys from Windows and do nothing.
     Swallow,
 }
@@ -258,6 +261,9 @@ pub enum Slot {
     Switch(Direction),
     JumpTo(u32),
     TakeAlong(Direction),
+    /// Shows and hides the overview. Takes Win+Tab from Windows' Task View by default; unassigning
+    /// it gives it back.
+    Overview,
     /// Replacement for Windows' own Win+Ctrl+Left and Right.
     WinSwitchLeft,
     WinSwitchRight,
@@ -287,6 +293,7 @@ impl Slot {
             .chain((0..desktops).map(Slot::JumpTo))
             .chain(Direction::ALL.map(Slot::TakeAlong))
             .chain([
+                Slot::Overview,
                 Slot::WinSwitchLeft,
                 Slot::WinSwitchRight,
                 Slot::BlockNewDesktop,
@@ -302,6 +309,7 @@ impl Slot {
             Slot::Switch(d) => Action::Switch(d),
             Slot::JumpTo(d) => Action::JumpTo(d),
             Slot::TakeAlong(d) => Action::TakeAlong(d),
+            Slot::Overview => Action::Overview,
             Slot::WinSwitchLeft => Action::Switch(Direction::Left),
             Slot::WinSwitchRight => Action::Switch(Direction::Right),
             Slot::BlockNewDesktop | Slot::BlockCloseDesktop => Action::Swallow,
@@ -325,6 +333,7 @@ impl Slot {
             Slot::Switch(d) => (Mods::CTRL | Mods::ALT, arrow(d)),
             Slot::JumpTo(d) => (Mods::CTRL | Mods::ALT, digit(d)?),
             Slot::TakeAlong(d) => (Mods::CTRL | Mods::ALT | Mods::SHIFT, arrow(d)),
+            Slot::Overview => (Mods::WIN, vk::TAB),
             Slot::WinSwitchLeft => (Mods::WIN | Mods::CTRL, vk::LEFT),
             Slot::WinSwitchRight => (Mods::WIN | Mods::CTRL, vk::RIGHT),
             Slot::BlockNewDesktop => (Mods::WIN | Mods::CTRL, u16::from(b'D')),
@@ -342,6 +351,7 @@ impl Slot {
             Slot::Switch(d) => format!("switch_{}", direction_key(d)),
             Slot::JumpTo(d) => format!("jump_to_{}", d + 1),
             Slot::TakeAlong(d) => format!("take_along_{}", direction_key(d)),
+            Slot::Overview => "overview".into(),
             Slot::WinSwitchLeft => "win_switch_left".into(),
             Slot::WinSwitchRight => "win_switch_right".into(),
             Slot::BlockNewDesktop => "block_new_desktop".into(),
@@ -363,7 +373,7 @@ pub struct HotkeyTable {
 }
 
 // Every slot must fit in the u8 index.
-const _: () = assert!(Grid::MAX_DESKTOPS * 3 + 13 < 256);
+const _: () = assert!(Grid::MAX_DESKTOPS * 3 + 14 < 256);
 
 impl HotkeyTable {
     /// If two slots share a hotkey, the first one gets it.
@@ -443,6 +453,24 @@ mod tests {
         assert_eq!(err("Ctrl+Alt+Delete"), HotkeyError::Reserved);
         assert_eq!(err("Win+L"), HotkeyError::Reserved);
         assert_eq!(err("Alt+0xE8"), HotkeyError::UnknownKey("0xE8".into()));
+    }
+
+    #[test]
+    fn overview_is_win_tab_and_toggles_without_repeating() {
+        let win_tab: Hotkey = "Win+Tab".parse().unwrap();
+        assert_eq!(win_tab, Hotkey::new(Mods::WIN, vk::TAB).unwrap());
+        assert_eq!(win_tab.to_string(), "Win+Tab");
+        assert_eq!(Slot::Overview.default_hotkey(), Some(win_tab));
+        assert_eq!(Slot::Overview.action(), Action::Overview);
+        assert_eq!(Slot::from_config_key("overview"), Some(Slot::Overview));
+        assert!(Slot::all(1).any(|s| s == Slot::Overview));
+        // Each press toggles; a held Tab mustn't flicker it.
+        assert!(!Action::Overview.repeats());
+        let t =
+            HotkeyTable::new(Slot::all(6).filter_map(|s| Some((s.default_hotkey()?, s.action()))));
+        assert_eq!(t.lookup(Mods::WIN, vk::TAB), Some(Action::Overview));
+        assert_eq!(t.lookup(Mods::WIN | Mods::SHIFT, vk::TAB), None);
+        assert_eq!(t.lookup(Mods::ALT, vk::TAB), None);
     }
 
     #[test]

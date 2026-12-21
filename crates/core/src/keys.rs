@@ -286,6 +286,24 @@ mod tests {
     }
 
     #[test]
+    fn toggles_once_per_press_while_win_stays_down() {
+        const TAB: u16 = 0x09;
+        let t = HotkeyTable::new([("Win+Tab".parse().unwrap(), Action::Overview)]);
+        let mut f = KeyFilter::default();
+        let win = || Mods::WIN;
+        let toggle = Verdict::Act(Action::Overview);
+        assert_eq!(f.key(Some(&t), TAB, true, 0, win), toggle);
+        assert_eq!(f.key(Some(&t), TAB, true, 500, win), Verdict::Swallow);
+        assert_eq!(f.key(Some(&t), TAB, true, 533, win), Verdict::Swallow);
+        assert_eq!(f.key(Some(&t), TAB, false, 560, win), Verdict::Swallow);
+        assert_eq!(f.key(Some(&t), TAB, true, 700, win), toggle);
+        assert_eq!(f.key(Some(&t), TAB, false, 750, win), Verdict::Swallow);
+        // Unassigned, Win+Tab is Windows' again.
+        let none = HotkeyTable::new([]);
+        assert_eq!(f.key(Some(&none), TAB, true, 900, win), Verdict::Pass);
+    }
+
+    #[test]
     fn a_lost_key_up_does_not_swallow_typing() {
         let (t, mut f) = (table(), KeyFilter::default());
         f.key(Some(&t), ONE, true, u32::MAX - 10, || Mods::ALT);
