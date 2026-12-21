@@ -183,7 +183,7 @@ mise exec -- just deploy   # build, copy into the Windows test VM and start it t
 
 `just deploy` and the other VM commands (`start`, `stop`, `logs`, `restart-explorer`,
 `run-elevated`, `example`) drive a local Windows 11 VM through `scripts/vm`, which calls the
-author's VM driver (set `WINVM` to its path). `just pictures` renders the minimap to PNG files without Windows.
+author's VM driver (set `WINVM` to its path). `just pictures` renders the minimap to PNG files without Windows, `just overview-pictures` the overview.
 
 ## Project layout
 
@@ -195,6 +195,7 @@ author's VM driver (set `WINVM` to its path). `just pictures` renders the minima
 | `crates/tap` | `deskgrid_tap.dll`, loaded into Explorer to put the minimap into the taskbar. Embedded in the exe. |
 | `crates/minimap` | How the minimap is drawn and what the mouse does on it, without the taskbar. |
 | `crates/tracker` | Which windows the minimap shows, what changed, and where a dragged window goes. |
+| `crates/overview` | The overview's geometry and behaviour, without Windows: the grids, how windows are spread out, clicks, drags and arrow keys. |
 | `crates/ui` | The settings window, in [Slint](https://slint.dev). |
 
 ## Known limitations

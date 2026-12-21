@@ -951,6 +951,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "deskgrid-overview"
+version = "0.1.0"
+dependencies = [
+ "deskgrid-core",
+ "deskgrid-tracker",
+ "png",
+]
+
+[[package]]
 name = "deskgrid-tap"
 version = "0.1.0"
 dependencies = [
