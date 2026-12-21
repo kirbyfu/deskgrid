@@ -78,6 +78,12 @@ otherwise Windows' own). Press Win+Tab again or Esc to close.
 - **Drag** a window to any cell on any monitor to move it there while the overview stays open
   (unpinning a pinned window); **Shift+drag** copies it there instead.
 
+![Win+Tab overview: right-click to toggle real layout, drag Settings to desktop 5, click File Explorer on desktop 1](docs/images/overview.gif)
+
+| Spread (default) | Real layout (right-click) |
+|---|---|
+| ![Overview in spread mode](docs/images/overview-spread.png) | ![Overview in real layout](docs/images/overview-real.png) |
+
 ### Send, copy and pin windows
 
 - **Alt+N** sends the focused window to desktop N (and only there). You stay where you are.
