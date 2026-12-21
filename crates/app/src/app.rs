@@ -12,7 +12,10 @@ use std::{
     time::Duration,
 };
 
-use deskgrid_core::{config::Config, hotkey::HotkeyTable};
+use deskgrid_core::{
+    config::Config,
+    hotkey::{Action, HotkeyTable},
+};
 use deskgrid_ui::{Event as Ui, Settings};
 use windows::{
     Win32::{
@@ -39,6 +42,7 @@ use crate::{
     hook::Hook,
     install,
     minimap::Minimap,
+    overview::Overview,
     status, system,
     taskbar::Status,
     tray::{self, Tray},
@@ -63,6 +67,8 @@ enum Message {
     Engine(Report),
     Minimap(Status),
     Ui(Ui),
+    /// The overview's hotkey was pressed.
+    ToggleOverview,
     /// A key while a hotkey is being recorded, and whether it went down.
     Key(u16, bool),
     OpenSettings,
@@ -117,6 +123,7 @@ struct App {
     engine: EngineThread,
     /// After the engine, which shows what it says.
     wallpaper: WallpaperThread,
+    overview: Overview,
     /// A file dialog is open.
     picking: bool,
     tray: Tray,
@@ -189,8 +196,12 @@ pub fn run(quit: HANDLE) -> Result<()> {
         .ok();
     let handle = engine.handle();
     let keys = to_self.clone();
+    let overview = to_self.clone();
     let hook = Hook::start(
-        move |press| handle.hotkey(press),
+        move |press| match press.action {
+            Action::Overview => overview.send(Message::ToggleOverview),
+            _ => handle.hotkey(press),
+        },
         move |vk, down| keys.send(Message::Key(vk, down)),
     );
     if let Err(e) = &hook {
@@ -209,6 +220,7 @@ pub fn run(quit: HANDLE) -> Result<()> {
         minimap,
         engine,
         wallpaper,
+        overview: Overview::default(),
         picking: false,
         tray,
         config: config.clone(),
@@ -496,6 +508,7 @@ impl App {
                     settings.key_event(vk, down);
                 }
             }
+            Message::ToggleOverview => self.overview.toggle(),
             Message::OpenSettings => self.open_settings(),
             Message::FocusSettings => {
                 if let Some(window) = self.settings.as_ref().and_then(Settings::hwnd) {

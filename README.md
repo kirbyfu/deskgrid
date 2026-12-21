@@ -126,6 +126,7 @@ for example Alt+7 stays free for other programs.
 | Send the focused window to desktop N | Alt+1–6 |
 | Copy the focused window to desktop N | Alt+Shift+1–6 |
 | Pin the focused window to every desktop | Alt+Shift+0 |
+| Show or hide the overview of all desktops (instead of Task View; clear to give it back) | Win+Tab |
 | Windows' switch left / right (now without animation) | Win+Ctrl+Left / Right |
 | Windows' new desktop / close desktop (blocked; clear to give them back) | Win+Ctrl+D / Win+Ctrl+F4 |
 
@@ -183,7 +184,7 @@ mise exec -- just deploy   # build, copy into the Windows test VM and start it t
 
 `just deploy` and the other VM commands (`start`, `stop`, `logs`, `restart-explorer`,
 `run-elevated`, `example`) drive a local Windows 11 VM through `scripts/vm`, which calls the
-author's VM driver (set `WINVM` to its path). `just pictures` renders the minimap to PNG files without Windows.
+author's VM driver (set `WINVM` to its path). `just pictures` renders the minimap to PNG files without Windows, `just overview-pictures` the overview.
 
 ## Project layout
 
@@ -195,6 +196,7 @@ author's VM driver (set `WINVM` to its path). `just pictures` renders the minima
 | `crates/tap` | `deskgrid_tap.dll`, loaded into Explorer to put the minimap into the taskbar. Embedded in the exe. |
 | `crates/minimap` | How the minimap is drawn and what the mouse does on it, without the taskbar. |
 | `crates/tracker` | Which windows the minimap shows, what changed, and where a dragged window goes. |
+| `crates/overview` | The overview's geometry and behaviour, without Windows: the grids, how windows are spread out, clicks, drags and arrow keys. |
 | `crates/ui` | The settings window, in [Slint](https://slint.dev). |
 
 ## Known limitations

@@ -16,15 +16,19 @@ build: _dll
 
 # Unit tests, run natively on Linux
 test *args:
-    cargo test -p deskgrid-core -p deskgrid-ipc -p deskgrid-minimap -p deskgrid-tracker -p deskgrid-ui "$@"
+    cargo test -p deskgrid-core -p deskgrid-ipc -p deskgrid-minimap -p deskgrid-overview -p deskgrid-tracker -p deskgrid-ui "$@"
 
 # The minimap as PNG files, at various heights and scales
 pictures folder="target/pictures":
     cargo run -q -p deskgrid-minimap --example pictures -- {{folder}}
 
+# The overview of made-up desktops as PNG files
+overview-pictures folder="target/overview-pictures":
+    cargo run -q -p deskgrid-overview --example pictures -- {{folder}}
+
 # Clippy: the platform-independent crates natively, everything for Windows
 check:
-    cargo clippy -p deskgrid-core -p deskgrid-ipc -p deskgrid-minimap -p deskgrid-tracker -p deskgrid-ui --all-targets -- -D warnings
+    cargo clippy -p deskgrid-core -p deskgrid-ipc -p deskgrid-minimap -p deskgrid-overview -p deskgrid-tracker -p deskgrid-ui --all-targets -- -D warnings
     cargo xwin clippy --workspace --all-targets --target {{target}} -- -D warnings
 
 # Start the VM if it isn't running, so that it survives the session that starts it

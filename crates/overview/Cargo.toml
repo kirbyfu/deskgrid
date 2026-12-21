@@ -1,0 +1,13 @@
+[package]
+name = "deskgrid-overview"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+deskgrid-core = { path = "../core", default-features = false }
+deskgrid-tracker = { path = "../tracker" }
+
+[dev-dependencies]
+png = "0.18"
