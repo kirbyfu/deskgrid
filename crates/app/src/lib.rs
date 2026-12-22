@@ -3,6 +3,7 @@
 //! - **main** ([`app`]): tray, config, messages from Windows, settings window, [`overview`].
 //! - **engine** ([`engine`]): owns the desktops and carries out the hotkeys.
 //! - **listener** ([`listener`]): passes window events on to the engine.
+//! - **label** ([`label`]): hides Windows' "Desktop N" popup after a switch.
 //! - **hook** ([`hook`]): the keyboard hook, which must never wait for anything.
 //! - **config** ([`config`]): sleeps until the config folder changes.
 //! - **taskbar** ([`taskbar`]): keeps the minimap in Explorer. Part of [`minimap`].

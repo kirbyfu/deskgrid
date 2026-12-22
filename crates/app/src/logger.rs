@@ -87,6 +87,7 @@ pub fn init() -> io::Result<()> {
         let thread = thread::current();
         let name = thread.name().unwrap_or("unnamed");
         log::error!("thread {name} {info}\r\n{}", Backtrace::force_capture());
+        crate::label::restore_after_panic();
         // Without one of its threads deskgrid would go on swallowing hotkeys for nothing. Aborting
         // leaves a crash dump.
         std::process::abort();

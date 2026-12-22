@@ -4,22 +4,18 @@
 
 use std::{cell::RefCell, sync::mpsc, thread};
 
-use windows::{
-    Win32::{
-        Foundation::{HWND, LPARAM, WPARAM},
-        System::Threading::{
-            GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL,
-        },
-        UI::{
-            Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent},
-            WindowsAndMessaging::{
-                CHILDID_SELF, EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
-                GetMessageW, MSG, OBJID_WINDOW, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
-                WINEVENT_OUTOFCONTEXT, WM_APP, WM_QUIT,
-            },
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, WPARAM},
+    System::Threading::{
+        GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL,
+    },
+    UI::{
+        Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent},
+        WindowsAndMessaging::{
+            EVENT_SYSTEM_FOREGROUND, GetMessageW, MSG, PM_NOREMOVE, PeekMessageW,
+            PostThreadMessageW, WINEVENT_OUTOFCONTEXT, WM_QUIT,
         },
     },
-    core::Result,
 };
 
 /// Windows are passed on as plain numbers, as they can't be sent between threads otherwise.
@@ -27,8 +23,6 @@ use windows::{
 pub enum Seen {
     /// This window became the foreground window.
     Foreground(usize),
-    /// A window of the watched process was shown, moved or the like.
-    Changed(usize),
 }
 
 type Sink = Box<dyn Fn(Seen)>;
@@ -36,9 +30,6 @@ type Sink = Box<dyn Fn(Seen)>;
 thread_local! {
     static SINK: RefCell<Option<Sink>> = const { RefCell::new(None) };
 }
-
-/// With the id of the process to watch in `wparam`, or 0.
-const WM_WATCH: u32 = WM_APP + 1;
 
 /// Stops when dropped.
 pub struct Listener {
@@ -71,23 +62,11 @@ impl Listener {
             thread: Some(thread),
         }
     }
-
-    /// Reports [`Seen::Changed`] for the windows of this process from now on, or no more.
-    pub fn watch(&self, process: Option<u32>) {
-        let process = WPARAM(process.unwrap_or(0) as usize);
-        if let Err(e) = self.post(WM_WATCH, process) {
-            log::warn!("watching windows: {e}");
-        }
-    }
-
-    fn post(&self, message: u32, wparam: WPARAM) -> Result<()> {
-        unsafe { PostThreadMessageW(self.thread_id, message, wparam, LPARAM(0)) }
-    }
 }
 
 impl Drop for Listener {
     fn drop(&mut self) {
-        if self.post(WM_QUIT, WPARAM(0)).is_ok()
+        if unsafe { PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0)) }.is_ok()
             && let Some(thread) = self.thread.take()
         {
             let _ = thread.join();
@@ -95,14 +74,20 @@ impl Drop for Listener {
     }
 }
 
-fn hook(events: (u32, u32), process: u32) -> Option<HWINEVENTHOOK> {
+/// Calls `f` for these events, first and last, of a process or, with 0, of all. The calling thread
+/// gets the calls in `GetMessage`.
+pub fn hook(
+    events: (u32, u32),
+    process: u32,
+    f: extern "system" fn(HWINEVENTHOOK, u32, HWND, i32, i32, u32, u32),
+) -> Option<HWINEVENTHOOK> {
     let (first, last) = events;
     let hook = unsafe {
         SetWinEventHook(
             first,
             last,
             None,
-            Some(on_event),
+            Some(f),
             process,
             0,
             WINEVENT_OUTOFCONTEXT,
@@ -115,50 +100,28 @@ fn hook(events: (u32, u32), process: u32) -> Option<HWINEVENTHOOK> {
     Some(hook)
 }
 
-fn unhook(hook: Option<HWINEVENTHOOK>) {
+pub fn unhook(hook: Option<HWINEVENTHOOK>) {
     if let Some(hook) = hook {
         let _ = unsafe { UnhookWinEvent(hook) };
     }
 }
 
 fn run() {
-    let foreground = hook((EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND), 0);
-    let mut watching = None;
+    let foreground = hook(
+        (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
+        0,
+        on_event,
+    );
     let mut msg = MSG::default();
     // There are no windows on this thread, so nothing to dispatch.
-    while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {
-        if msg.message == WM_WATCH {
-            unhook(watching.take());
-            if msg.wParam.0 != 0 {
-                let events = (EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED);
-                watching = hook(events, msg.wParam.0 as u32);
-            }
-        }
-    }
-    unhook(watching);
+    while unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 > 0 {}
     unhook(foreground);
 }
 
-extern "system" fn on_event(
-    _: HWINEVENTHOOK,
-    event: u32,
-    hwnd: HWND,
-    object: i32,
-    child: i32,
-    _: u32,
-    _: u32,
-) {
-    let window = hwnd.0 as usize;
-    let seen = if event == EVENT_SYSTEM_FOREGROUND {
-        Seen::Foreground(window)
-    } else if object == OBJID_WINDOW.0 && child == CHILDID_SELF as i32 {
-        Seen::Changed(window)
-    } else {
-        return;
-    };
+extern "system" fn on_event(_: HWINEVENTHOOK, _: u32, hwnd: HWND, _: i32, _: i32, _: u32, _: u32) {
     SINK.with_borrow(|sink| {
         if let Some(sink) = sink {
-            sink(seen);
+            sink(Seen::Foreground(hwnd.0 as usize));
         }
     });
 }

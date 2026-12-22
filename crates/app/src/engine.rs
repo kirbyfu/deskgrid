@@ -305,8 +305,8 @@ fn run(
         focus_checks: 0,
         restore_on_arrival: None,
         restoring: None,
-        listener,
-        label: LabelHider::default(),
+        _listener: listener,
+        label: LabelHider::start(),
         overlay: None,
         grid: config.grid,
         create_desktops: !stand_in,
@@ -329,7 +329,6 @@ fn run(
     // Copied windows stay on the one desktop where they were last seen.
     engine.settle_carried();
     engine.with_copies("leaving copied windows", Copies::release_all);
-    engine.label.restore();
 }
 
 struct Connecting {
@@ -385,7 +384,7 @@ struct Engine {
     /// A minimized window whose async `SW_RESTORE` is in flight.
     restoring: Option<WindowId>,
 
-    listener: Listener,
+    _listener: Listener,
     label: LabelHider,
     overlay: Option<Overlay>,
     grid: GridConfig,
@@ -424,9 +423,6 @@ impl Engine {
             Message::Reconnect => (self.report)(Report::Available),
             Message::Desktops(event) => self.desktops_changed(event),
             Message::Window(Seen::Foreground(window)) => self.activated(HWND(window as _)),
-            Message::Window(Seen::Changed(window)) => {
-                self.label.changed(HWND(window as _), &self.listener);
-            }
             Message::TaskbarCreated => self.taskbar_created(),
             Message::Tracker(tracker) => {
                 self.tracker = Some(tracker);
@@ -521,16 +517,12 @@ impl Engine {
                 }
             }
         }
-        if self.label.deadline().is_some_and(|at| now >= at) {
-            self.label.expired(&self.listener);
-        }
         let more = self.tell_tracker();
         earliest([
             more,
             self.connecting.as_ref().map(|c| c.next),
             switching,
             self.check_focus,
-            self.label.deadline(),
         ])
     }
 
@@ -724,6 +716,7 @@ impl Engine {
             .confirmed(Instant::now(), desktop, self.user_acted);
         if external {
             log::debug!("something else switched to desktop {}", desktop + 1);
+            self.label.switching();
             self.bring_copies(desktop);
         } else if desktop != self.switcher.target() && !self.switcher.is_under_way() {
             log::debug!("bounced to desktop {}", desktop + 1);
@@ -1035,7 +1028,7 @@ impl Engine {
         self.with_copies("preparing copied windows", |copies, vd| {
             copies.before_switch(vd, to, carried)
         });
-        self.label.before_switch(Instant::now(), &self.listener);
+        self.label.switching();
         self.focus_before = window::foreground();
         self.moving = true;
         let switched = self.with_vd("switching", |vd| vd.switch(to));
