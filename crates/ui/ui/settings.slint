@@ -34,6 +34,8 @@ export global Settings {
 
     in-out property <bool> start-at-logon: true;
     callback start-at-logon-toggled;
+    in-out property <int> focus-elsewhere;
+    callback focus-elsewhere-edited;
     in property <[StatusLine]> status;
     callback status-action(index: int);
     in property <string> version;
@@ -321,6 +323,21 @@ component GeneralPage inherits VerticalLayout {
             accessible-label: "Start when I sign in";
             toggled => {
                 Settings.start-at-logon-toggled();
+            }
+        }
+    }
+
+    Card {
+        title: "Opening a program that's on another desktop";
+        description: "Launching it again, or anything else that gives its window the focus";
+
+        ComboBox {
+            width: 180px;
+            model: ["Copy it here", "Move it here", "Go to its desktop"];
+            current-index <=> Settings.focus-elsewhere;
+            accessible-label: "Opening a program that's on another desktop";
+            selected => {
+                Settings.focus-elsewhere-edited();
             }
         }
     }

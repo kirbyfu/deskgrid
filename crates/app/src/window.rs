@@ -97,17 +97,22 @@ pub fn foreground() -> Option<HWND> {
     (!hwnd.is_invalid()).then_some(hwnd)
 }
 
-/// The window that window hotkeys act on if `foreground` has the focus: that one, or for dialogs the window they belong
-/// to, as the shell moves owned windows along with their owner. `None` if that's part of the
-/// shell, or on another desktop and so not what the user is looking at.
-pub fn to_act_on(foreground: HWND) -> Option<HWND> {
-    let mut window = unsafe { GetAncestor(foreground, GA_ROOT) };
+/// For dialogs the window they belong to, as the shell moves owned windows along with their owner.
+pub fn main(window: HWND) -> HWND {
+    let mut window = unsafe { GetAncestor(window, GA_ROOT) };
     // Some programs (Delphi ones, for example) have a hidden window owning their main window.
     while let Some(owner) = owner(window)
         && is_visible(owner)
     {
         window = owner;
     }
+    window
+}
+
+/// The window that window hotkeys act on if `foreground` has the focus: its [`main`] one. `None` if
+/// that's part of the shell, or on another desktop and so not what the user is looking at.
+pub fn to_act_on(foreground: HWND) -> Option<HWND> {
+    let window = main(foreground);
     let class = class(window);
     let shell = is_wallpaper(window, &class) || is_taskbar(&class) || is_shell_popup(&class);
     (!window.is_invalid() && !shell && !is_cloaked(window)).then_some(window)

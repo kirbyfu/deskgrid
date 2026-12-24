@@ -121,6 +121,8 @@ const SLOWNESS: u32 = 4;
 const PATIENCE: Duration = Duration::from_millis(60);
 /// For this long after our own switch, another one that the user did nothing for is a bounce.
 const BOUNCE: Duration = Duration::from_millis(1000);
+/// The same after a window was brought here, to which Explorer reacts within some 10 ms.
+const HOLD: Duration = Duration::from_millis(250);
 /// Corrections per key press. After that, whoever keeps switching gets their way.
 const MAX_REPAIRS: u32 = 5;
 
@@ -161,8 +163,8 @@ impl Gate {
 pub struct Switcher {
     tracker: SwitchTracker,
     gate: Option<Gate>,
-    /// When we last switched.
-    last: Option<Instant>,
+    /// Until then, a switch that nobody asked for is a bounce.
+    guarded: Option<Instant>,
     /// Windows bounced to another desktop at this time.
     wrong_since: Option<Instant>,
     repairs: u32,
@@ -173,7 +175,7 @@ impl Switcher {
         Self {
             tracker: SwitchTracker::new(current),
             gate: None,
-            last: None,
+            guarded: None,
             wrong_since: None,
             repairs: 0,
         }
@@ -217,11 +219,18 @@ impl Switcher {
         }
         match self.tracker.next_switch() {
             Some(desktop) => {
-                self.last = Some(now);
+                self.guarded = Some(now + BOUNCE);
                 Step::Switch(desktop)
             }
             None => Step::Rest,
         }
+    }
+
+    /// A window was brought to the current desktop. Should Explorer still go to where it was, that
+    /// is a bounce.
+    pub fn hold(&mut self, now: Instant) {
+        self.guarded = self.guarded.max(Some(now + HOLD));
+        self.repairs = 0;
     }
 
     /// Windows carried out the switch from the last [`Step::Switch`], at `now`.
@@ -262,9 +271,7 @@ impl Switcher {
             && !self.tracker.in_flight.contains(&desktop)
             && self.repairs < MAX_REPAIRS
             && !by_user
-            && self
-                .last
-                .is_some_and(|at| now.saturating_duration_since(at) < BOUNCE);
+            && self.guarded.is_some_and(|until| now < until);
         if bounced {
             if !self.tracker.press_waiting() {
                 self.wrong_since = Some(now);
@@ -391,6 +398,27 @@ mod tests {
         assert!(!s.confirmed(t + ms(17), 3, false));
         s.activated(t + ms(18));
         assert_eq!(s.step(t + ms(31)), Step::Rest);
+    }
+
+    #[test]
+    fn holding_undoes_a_late_reaction_but_not_later_switches() {
+        let t = Instant::now();
+        let mut s = Switcher::new(0);
+        s.hold(t);
+        assert_eq!(s.step(t), Step::Rest);
+        assert!(!s.confirmed(t + ms(12), 1, false));
+        assert_eq!(s.step(t + ms(12)), Step::Wait(t + ms(72)));
+        assert_eq!(s.step(t + ms(72)), Step::Switch(0));
+
+        let mut s = Switcher::new(0);
+        s.hold(t);
+        assert!(s.confirmed(t + ms(12), 1, true), "the user did it");
+        assert_eq!(s.target(), 1);
+
+        let mut s = Switcher::new(0);
+        s.hold(t);
+        assert!(s.confirmed(t + ms(250), 1, false));
+        assert_eq!(s.target(), 1);
     }
 
     #[test]

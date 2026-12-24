@@ -14,7 +14,7 @@ use std::{
 
 use deskgrid_core::{
     DesktopMap, DesktopSet, Direction, Presence, WindowId,
-    config::{Config, GridConfig},
+    config::{Config, FocusElsewhere, GridConfig},
     focus::{self, After, FocusMemory, Focused},
     hotkey::Action,
     switch::{Step, Switcher},
@@ -130,6 +130,8 @@ const QUIT_WITHIN: Duration = Duration::from_secs(3);
 
 /// How long the shell gets to focus another window after the focused one was sent away.
 const FOCUS_GRACE: Duration = Duration::from_millis(30);
+/// For this long a window that was sent away doesn't come back because of having the focus.
+const SENT_AWAY: Duration = Duration::from_millis(500);
 /// Clicking the minimap closes the Start menu and the like, but that takes a moment, and then the
 /// taskbar gets the focus.
 const POPUP_GRACE: Duration = Duration::from_millis(100);
@@ -305,6 +307,8 @@ fn run(
         focus_checks: 0,
         restore_on_arrival: None,
         restoring: None,
+        sent: None,
+        focus_elsewhere: config.general.focus_elsewhere,
         _listener: listener,
         label: LabelHider::start(),
         overlay: None,
@@ -383,6 +387,9 @@ struct Engine {
     restore_on_arrival: Option<(WindowId, u32)>,
     /// A minimized window whose async `SW_RESTORE` is in flight.
     restoring: Option<WindowId>,
+    /// The window last sent to another desktop.
+    sent: Option<(HWND, Instant)>,
+    focus_elsewhere: FocusElsewhere,
 
     _listener: Listener,
     label: LabelHider,
@@ -528,6 +535,7 @@ impl Engine {
 
     fn set_config(&mut self, config: &Config) {
         self.grid = config.grid;
+        self.focus_elsewhere = config.general.focus_elsewhere;
         match (config.debug.latency_overlay, &self.overlay) {
             (true, None) => self.overlay = attempt("latency overlay", Overlay::start()),
             (false, Some(_)) => self.overlay = None,
@@ -973,6 +981,9 @@ impl Engine {
         if sent.is_some() {
             self.focus_memory.activated(desktop, window::id(window));
         }
+        if sent == Some(true) && desktop != self.switcher.current() {
+            self.sent = Some((window, Instant::now()));
+        }
         if refocus && sent == Some(true) && desktop != self.switcher.current() {
             self.moved_focus = Some(Instant::now());
             self.check_focus = Some(Instant::now() + FOCUS_GRACE);
@@ -1138,11 +1149,58 @@ impl Engine {
         self.focus_checks = POPUP_CHECKS;
     }
 
+    /// Brings a window here that got the focus on another desktop. Explorer would go there, but only
+    /// some 10 ms later, and has no reason to if the window is here by then. Windows chosen in the
+    /// minimap or the overview don't get here: for those the switch comes first.
+    fn bring_activated(&mut self, window: HWND) {
+        let here = self.switcher.current();
+        if self.focus_elsewhere == FocusElsewhere::Switch
+            || self.moving
+            || self.closing
+            || self.switcher.target() != here
+            || window::foreground() != Some(window)
+        {
+            return;
+        }
+        let window = window::main(window);
+        if self
+            .sent
+            .is_some_and(|(sent, at)| sent == window && at.elapsed() < SENT_AWAY)
+        {
+            return;
+        }
+        let elsewhere = self.with_vd("activated window's desktop", |vd| {
+            Ok(match vd.place(window)? {
+                // If Windows is there already, the switch came first, as from Task View.
+                Some(Place::On(at)) => at != here && vd.current()? == here,
+                _ => false,
+            })
+        });
+        if elsewhere != Some(true) {
+            return;
+        }
+        log::debug!("{} got the focus elsewhere", window::class(window));
+        match self.focus_elsewhere {
+            FocusElsewhere::Copy => {
+                self.copy(window, here);
+                // Also if it was copied here before, but is on another of its desktops.
+                self.bring_copies(here);
+            }
+            FocusElsewhere::Move => self.send(window, here, false),
+            FocusElsewhere::Switch => {}
+        }
+        // Should Explorer have been quicker, this undoes its switch.
+        self.user_acted = false;
+        self.other_input = hook::other_input();
+        self.switcher.hold(Instant::now());
+    }
+
     fn activated(&mut self, window: HWND) {
         // It may be an old event, about a window that has been hidden since.
         if window::foreground().is_some_and(|w| !window::is_cloaked(w)) {
             self.switcher.activated(Instant::now());
         }
+        self.bring_activated(window);
         // While moving, windows get activated that nobody chose.
         if !self.moving
             && window::foreground() == Some(window)

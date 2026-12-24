@@ -77,12 +77,28 @@ impl TryFrom<RawGrid> for GridConfig {
 #[serde(default)]
 pub struct General {
     pub start_at_logon: bool,
+    pub focus_elsewhere: FocusElsewhere,
+}
+
+/// What to do when a window on another desktop gets the focus without the user going there, as
+/// when a program that is already running is launched again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FocusElsewhere {
+    /// Show it on the current desktop as well.
+    #[default]
+    Copy,
+    /// Move it to the current desktop.
+    Move,
+    /// Go to its desktop, as Windows does.
+    Switch,
 }
 
 impl Default for General {
     fn default() -> Self {
         Self {
             start_at_logon: true,
+            focus_elsewhere: FocusElsewhere::default(),
         }
     }
 }
@@ -352,6 +368,7 @@ mod tests {
         assert_eq!(c, Config::default());
         assert_eq!((c.grid.size.rows(), c.grid.size.cols()), (2, 3));
         assert!(c.grid.wrap && c.general.start_at_logon && !c.debug.latency_overlay);
+        assert_eq!(c.general.focus_elsewhere, FocusElsewhere::Copy);
         assert_eq!(c.minimap.taskbars, Taskbars::Primary);
         assert_eq!(c.minimap.tint, Tint::Soft);
         assert_eq!(c.minimap.background, Background::Taskbar);
@@ -474,6 +491,7 @@ unknown = [1, 2]
         c.minimap.size = Size::new(150).unwrap();
         c.minimap.background = Background::Colour(Rgb(0x18, 0x27, 0x3b));
         c.minimap.opacity = Opacity::new(60).unwrap();
+        c.general.focus_elsewhere = FocusElsewhere::Switch;
         c.debug.latency_overlay = true;
         c.hotkeys.set(Slot::Pin, None);
         c.hotkeys.set(Slot::JumpTo(11), Some(key("Ctrl+Alt+-")));
@@ -499,6 +517,7 @@ unknown = [1, 2]
             ("[minimap]\nbackground = \"blue\"", "#202020", "line 2"),
             ("[minimap]\nopacity = 101", "0 to 100", "line 2"),
             ("[grid]\nwrap = \"yes\"", "boolean", "line 2"),
+            ("[general]\nfocus_elsewhere = \"stay\"", "copy", "line 2"),
         ] {
             let e = Config::from_toml(text).unwrap_err().to_string();
             assert!(e.contains(what) && e.contains(line), "{e}");

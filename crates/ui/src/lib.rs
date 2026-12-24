@@ -20,7 +20,7 @@ use std::{
 use deskgrid_core::{
     Grid,
     colour::{self, Rgb},
-    config::Config,
+    config::{Config, FocusElsewhere},
     hotkey::Slot,
     icon::{self, IconColours},
     minimap::{Background, Opacity, Size, Taskbars, Tint},
@@ -451,6 +451,8 @@ impl Inner {
         values.on_minimap_edited(move || f(()));
         let f = self.weakly(|this, ()| this.start_at_logon_toggled());
         values.on_start_at_logon_toggled(move || f(()));
+        let f = self.weakly(|this, ()| this.focus_elsewhere_edited());
+        values.on_focus_elsewhere_edited(move || f(()));
         values.on_status_action(self.weakly(|this, index: i32| this.status_action(index)));
 
         let page = self.window.global::<WallpaperPage>();
@@ -541,6 +543,11 @@ impl Inner {
         }
         values.set_opacity(minimap.opacity.percent().into());
         values.set_start_at_logon(general.start_at_logon);
+        values.set_focus_elsewhere(match general.focus_elsewhere {
+            FocusElsewhere::Copy => 0,
+            FocusElsewhere::Move => 1,
+            FocusElsewhere::Switch => 2,
+        });
         state.show_hotkeys();
         drop(state);
         self.show_wallpapers();
@@ -667,6 +674,15 @@ impl Inner {
         if self.edit(|c| c.general.start_at_logon = on) {
             self.emit(Event::StartAtLogon(on));
         }
+    }
+
+    fn focus_elsewhere_edited(&self) {
+        let choice = match self.window.global::<Values>().get_focus_elsewhere() {
+            0 => FocusElsewhere::Copy,
+            1 => FocusElsewhere::Move,
+            _ => FocusElsewhere::Switch,
+        };
+        self.edit(|c| c.general.focus_elsewhere = choice);
     }
 
     fn status_action(&self, index: i32) {

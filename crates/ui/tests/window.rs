@@ -5,7 +5,7 @@ use std::{cell::RefCell, rc::Rc};
 use deskgrid_core::{
     Direction, Grid,
     colour::Rgb,
-    config::Config,
+    config::{Config, FocusElsewhere},
     hotkey::{Hotkey, Slot},
     minimap::{Background, Opacity, Taskbars, Tint},
 };
@@ -263,6 +263,20 @@ fn other_settings() {
         matches!(&events[..], [Event::Config(c), Event::StartAtLogon(false)]
         if !c.general.start_at_logon && !c.grid.wrap)
     );
+
+    // Its list has nothing a test can pick by name.
+    let values = t.settings.window().global::<generated::Settings>();
+    for (index, choice) in [
+        (2, FocusElsewhere::Switch),
+        (1, FocusElsewhere::Move),
+        (0, FocusElsewhere::Copy),
+    ] {
+        values.set_focus_elsewhere(index);
+        values.invoke_focus_elsewhere_edited();
+        settle();
+        assert_eq!(t.changed().general.focus_elsewhere, choice);
+        assert_eq!(values.get_focus_elsewhere(), index);
+    }
 
     t.settings.set_status(&[Status {
         id: "minimap-off",

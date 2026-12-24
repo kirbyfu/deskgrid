@@ -94,6 +94,14 @@ otherwise Windows' own). Press Win+Tab again or Esc to close.
 
 After a switch the window you last used on that desktop gets the focus.
 
+### Programs come to you
+
+Launching a program that is already running on another desktop normally makes Windows switch to
+that desktop. With deskgrid you stay where you are: the window is copied to your desktop and gets
+the focus. In the settings, under General, this can be changed to moving the window, or to
+Windows' own behaviour. Choosing a window or desktop in the minimap, the overview or Task View
+still goes there.
+
 ### Wallpapers per desktop and per monitor
 
 A picture for each desktop and each monitor, or one for every desktop or every monitor, with
@@ -233,6 +241,9 @@ author's VM driver (set `WINVM` to its path). `just pictures` renders the minima
   Taskbar Styler can't be used together with the minimap.
 - Task View's desktop thumbnails show Windows' own wallpaper, not deskgrid's. A copied window
   shows in Task View only on the desktop it's on at that moment.
+- Windows doesn't say why a window on another desktop gets the focus, so one that takes it by
+  itself is copied to your desktop as well. Store apps such as Settings are moved rather than
+  copied when launched again: Windows does that itself.
 - If the program in the foreground keeps every CPU core busy, very fast key presses can
   occasionally end on the wrong desktop.
 
